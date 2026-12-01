@@ -1,67 +1,180 @@
-import Image from "next/image";
+import Link from 'next/link';
 
-export default function Home() {
+interface ToolCard {
+  href: string;
+  title: string;
+  badge: string;
+  description: string;
+  highlights: string[];
+  accentGradient: string;
+  badgeClass: string;
+  iconBgClass: string;
+  icon: React.ReactNode;
+}
+
+const TOOLS: ToolCard[] = [
+  {
+    href: '/conciliacao-encargos',
+    title: 'Conciliação de Encargos',
+    badge: 'FPAS • RAT • Terceiros',
+    description:
+      'Compare encargos trabalhistas e previdenciários por código de funcionário entre os cenários Antes e Depois, identificando variações e alocação de centavos.',
+    highlights: [
+      'Herança automática de funcionários ausentes no Depois',
+      'Totais consolidados com cálculo de Variação em R$',
+      'Tabela detalhada com filtros por alteração',
+    ],
+    accentGradient: 'from-blue-600 to-cyan-500',
+    badgeClass: 'bg-blue-50 text-blue-700 border-blue-200/80',
+    iconBgClass: 'from-blue-600 to-cyan-500 shadow-blue-500/25',
+    icon: (
+      <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M9 17v-6m4 6V7m4 10v-4M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z" />
+      </svg>
+    ),
+  },
+  {
+    href: '/calculadora-afastamentos',
+    title: 'Calculadora de Afastamentos',
+    badge: 'Folha • Competência MM/AAAA',
+    description:
+      'Calcule múltiplos períodos de afastamento simultaneamente, decomponha os dias por competência em UTC e copie as tabelas prontas para o editor visual do Jira.',
+    highlights: [
+      'Cálculo exato em UTC (anos bissextos e virada de ano)',
+      'Decomposição cronológica por competência (MM/AAAA)',
+      'Cópia limpa compatível com Jira (ProseMirror)',
+    ],
+    accentGradient: 'from-indigo-600 to-violet-500',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200/80',
+    iconBgClass: 'from-indigo-600 to-violet-500 shadow-indigo-500/25',
+    icon: (
+      <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+        <rect x="3" y="4" width="18" height="18" rx="3" />
+        <path strokeLinecap="round" d="M16 2v4M8 2v4M3 10h18M8 14h4m-4 4h8" />
+      </svg>
+    ),
+  },
+];
+
+export default function HomePage() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
+    <div className="min-h-screen flex flex-col bg-slate-50 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-blue-50/80 via-slate-50 to-slate-100 text-slate-900">
+      {/* Cabeçalho Portal */}
+      <header className="relative bg-slate-900 text-white shadow-lg overflow-hidden">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(56,189,248,0.18),transparent_45%),radial-gradient(circle_at_bottom_left,rgba(99,102,241,0.18),transparent_45%)]"
         />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.06]"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <defs>
+            <pattern id="portal-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+              <path d="M 32 0 L 0 0 0 32" fill="none" stroke="white" strokeWidth="1" />
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" fill="url(#portal-grid)" />
+        </svg>
+
+        <div className="relative max-w-[108rem] mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12">
+          <div className="flex items-center gap-4">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 via-indigo-500 to-cyan-400 text-white shadow-lg shadow-blue-500/25 ring-1 ring-white/20">
+              <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 6a2 2 0 012-2h4a2 2 0 012 2v4a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 14a2 2 0 012-2h4a2 2 0 012 2v4a2 2 0 01-2 2h-4a2 2 0 01-2-2v-4z" />
+              </svg>
+            </div>
+            <div>
+              <span className="inline-flex items-center rounded-full bg-blue-500/15 px-3 py-0.5 text-xs font-semibold text-blue-200 ring-1 ring-inset ring-blue-400/30 mb-2">
+                Suite de Ferramentas • QA &amp; Folha de Pagamento
+              </span>
+              <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white">
+                QA Workbench
+              </h1>
+              <p className="text-sm sm:text-base text-slate-300 mt-1.5 max-w-2xl">
+                Selecione abaixo a ferramenta desejada para análise, conferência e testes funcionais de folha de pagamento.
+              </p>
+            </div>
+          </div>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+      </header>
+
+      {/* Grid de Cards de Ferramentas */}
+      <main className="flex-1 w-full max-w-[108rem] mx-auto px-4 sm:px-6 lg:px-8 py-10">
+        <div className="mb-6 flex items-center justify-between">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900">
+              Ferramentas Disponíveis
+            </h2>
+            <p className="text-sm text-slate-500 mt-0.5">
+              Todas as operações são executadas localmente no navegador, sem necessidade de login.
+            </p>
+          </div>
+          <span className="hidden sm:inline-flex items-center rounded-full bg-slate-200/80 px-3 py-1 text-xs font-semibold text-slate-700">
+            {TOOLS.length} ferramentas ativas
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-7">
+          {TOOLS.map((tool) => (
+            <Link
+              key={tool.href}
+              href={tool.href}
+              className="group relative flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-6 sm:p-7 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:border-slate-300 overflow-hidden"
+            >
+              <div
+                className={`absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r ${tool.accentGradient}`}
+              />
+
+              <div>
+                <div className="flex items-start justify-between gap-4 mb-5 pt-1">
+                  <div
+                    className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${tool.iconBgClass} text-white shadow-md`}
+                  >
+                    {tool.icon}
+                  </div>
+                  <span
+                    className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${tool.badgeClass}`}
+                  >
+                    {tool.badge}
+                  </span>
+                </div>
+
+                <h3 className="text-xl font-bold text-slate-900 group-hover:text-blue-700 transition-colors">
+                  {tool.title}
+                </h3>
+                <p className="mt-2 text-sm sm:text-base text-slate-600 leading-relaxed">
+                  {tool.description}
+                </p>
+
+                <ul className="mt-5 space-y-2 border-t border-slate-100 pt-4">
+                  {tool.highlights.map((item) => (
+                    <li
+                      key={item}
+                      className="flex items-center gap-2.5 text-sm text-slate-700"
+                    >
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                        <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                      </span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-sm font-semibold text-blue-600 group-hover:text-blue-700">
+                <span>Abrir ferramenta</span>
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-blue-50 group-hover:bg-blue-600 group-hover:text-white transition-colors">
+                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                  </svg>
+                </span>
+              </div>
+            </Link>
+          ))}
         </div>
       </main>
     </div>
