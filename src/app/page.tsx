@@ -54,6 +54,26 @@ const TOOLS: ToolCard[] = [
       </svg>
     ),
   },
+  {
+    href: '/confere-folha',
+    title: 'Confere Folha',
+    badge: 'Folha de Pagamento',
+    description:
+      'Do evento ao resultado. Selecione o evento, informe as variáveis e confira cada etapa do cálculo com precisão contábil em BigInt.',
+    highlights: [
+      '7 eventos de folha ordenados por código numérico',
+      'Cálculo exato em centavos (half-away-from-zero no final)',
+      'Exportação em Markdown formatado para o Jira',
+    ],
+    accentGradient: 'from-emerald-600 to-teal-500',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
+    iconBgClass: 'from-emerald-600 to-teal-500 shadow-emerald-500/25',
+    icon: (
+      <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+      </svg>
+    ),
+  },
 ];
 
 export default function HomePage() {
@@ -116,7 +136,7 @@ export default function HomePage() {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-7">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-7">
           {TOOLS.map((tool) => (
             <Link
               key={tool.href}
