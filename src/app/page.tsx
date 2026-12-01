@@ -14,22 +14,22 @@ interface ToolCard {
 
 const TOOLS: ToolCard[] = [
   {
-    href: '/conciliacao-encargos',
-    title: 'Conciliação de Encargos',
-    badge: 'FPAS • RAT • Terceiros',
+    href: '/gerador-massa-dados',
+    title: 'Gerador de Massa de Dados',
+    badge: 'Pessoas • Empresas',
     description:
-      'Compare encargos trabalhistas e previdenciários por código de funcionário entre os cenários Antes e Depois, identificando variações e alocação de centavos.',
+      'Gere dados brasileiros válidos para testes funcionais: nomes (masculino, feminino ou aleatório), CPF, PIS e CNPJ com dígitos verificadores.',
     highlights: [
-      'Herança automática de funcionários ausentes no Depois',
-      'Totais consolidados com cálculo de Variação em R$',
-      'Tabela detalhada com filtros por alteração',
+      'CPF, PIS e CNPJ válidos pelas regras de dígito verificador',
+      'Nomes brasileiros com filtro Masculino, Feminino ou Aleatório',
+      'Botão de cópia individual em cada campo (com ou sem pontuação)',
     ],
-    accentGradient: 'from-blue-600 to-cyan-500',
-    badgeClass: 'bg-blue-50 text-blue-700 border-blue-200/80',
-    iconBgClass: 'from-blue-600 to-cyan-500 shadow-blue-500/25',
+    accentGradient: 'from-amber-500 to-orange-500',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200/80',
+    iconBgClass: 'from-amber-500 to-orange-500 shadow-amber-500/25',
     icon: (
       <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M9 17v-6m4 6V7m4 10v-4M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M4 7v10c0 2 3.6 3 8 3s8-1 8-3V7M4 7c0 2 3.6 3 8 3s8-1 8-3M4 7c0-2 3.6-3 8-3s8 1 8 3M4 12c0 2 3.6 3 8 3s8-1 8-3" />
       </svg>
     ),
   },
@@ -51,6 +51,26 @@ const TOOLS: ToolCard[] = [
       <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
         <rect x="3" y="4" width="18" height="18" rx="3" />
         <path strokeLinecap="round" d="M16 2v4M8 2v4M3 10h18M8 14h4m-4 4h8" />
+      </svg>
+    ),
+  },
+  {
+    href: '/conciliacao-encargos',
+    title: 'Conciliação de Encargos',
+    badge: 'FPAS • RAT • Terceiros',
+    description:
+      'Compare encargos trabalhistas e previdenciários por código de funcionário entre os cenários Antes e Depois, identificando variações e alocação de centavos.',
+    highlights: [
+      'Herança automática de funcionários ausentes no Depois',
+      'Totais consolidados com cálculo de Variação em R$',
+      'Tabela detalhada com filtros por alteração',
+    ],
+    accentGradient: 'from-blue-600 to-cyan-500',
+    badgeClass: 'bg-blue-50 text-blue-700 border-blue-200/80',
+    iconBgClass: 'from-blue-600 to-cyan-500 shadow-blue-500/25',
+    icon: (
+      <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M9 17v-6m4 6V7m4 10v-4M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z" />
       </svg>
     ),
   },
@@ -136,7 +156,7 @@ export default function HomePage() {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-7">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-7">
           {TOOLS.map((tool) => (
             <Link
               key={tool.href}
