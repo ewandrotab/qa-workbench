@@ -462,9 +462,9 @@ export function CalculadoraAfastamentos() {
 
         {/* Tabelas de Resultado (2 Cards Separados) */}
         {result && (
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          <div className="space-y-6">
             {/* Card 1: Tabela de Períodos */}
-            <section className="xl:col-span-7 rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
+            <section className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 bg-gradient-to-r from-blue-700 to-indigo-600 px-6 py-4 text-white">
                 <div>
                   <h2 className="text-lg font-bold">Tabela de Períodos</h2>
@@ -526,7 +526,7 @@ export function CalculadoraAfastamentos() {
             </section>
 
             {/* Card 2: Tabela de Dias Afastados por Competência */}
-            <section className="xl:col-span-5 rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
+            <section className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 bg-gradient-to-r from-indigo-700 to-cyan-600 px-6 py-4 text-white">
                 <div>
                   <h2 className="text-lg font-bold">
