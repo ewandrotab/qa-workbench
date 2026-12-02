@@ -118,7 +118,8 @@ function CopyableField({
 
 export function GeradorMassaDados() {
   const [gender, setGender] = useState<GenderOption>('aleatorio');
-  const [withPunctuation, setWithPunctuation] = useState(true);
+  const [pessoaPunctuation, setPessoaPunctuation] = useState(false);
+  const [empresaPunctuation, setEmpresaPunctuation] = useState(false);
 
   const [pessoaNome, setPessoaNome] = useState('');
   const [rawCpf, setRawCpf] = useState('');
@@ -176,17 +177,17 @@ export function GeradorMassaDados() {
   }
 
   const displayCpf = rawCpf
-    ? withPunctuation
+    ? pessoaPunctuation
       ? formatCPF(rawCpf)
       : rawCpf
     : '';
   const displayPis = rawPis
-    ? withPunctuation
+    ? pessoaPunctuation
       ? formatPIS(rawPis)
       : rawPis
     : '';
   const displayCnpj = rawCnpj
-    ? withPunctuation
+    ? empresaPunctuation
       ? formatCNPJ(rawCnpj)
       : rawCnpj
     : '';
@@ -256,29 +257,17 @@ export function GeradorMassaDados() {
 
       {/* Conteúdo Principal */}
       <main className="flex-1 w-full max-w-[108rem] mx-auto px-4 sm:px-6 lg:px-8 py-7 space-y-6">
-        {/* Barra de Controles Globais */}
-        <section className="rounded-2xl border border-slate-200/90 bg-white px-5 py-4 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <label className="inline-flex items-center gap-2.5 text-sm font-medium text-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={withPunctuation}
-                onChange={(e) => setWithPunctuation(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
-              />
-              Exibir pontuação (CPF, PIS e CNPJ)
-            </label>
-          </div>
-
+        {/* Barra de Ação Global */}
+        <div className="flex justify-end">
           <button
             type="button"
             onClick={gerarTudo}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-amber-500/20 hover:from-amber-600 hover:to-orange-600 transition-all cursor-pointer self-start sm:self-auto"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-amber-500/20 hover:from-amber-600 hover:to-orange-600 transition-all cursor-pointer"
           >
             <RefreshCw className="h-4 w-4" />
             Gerar Todos os Dados
           </button>
-        </section>
+        </div>
 
         {/* Grid 2 Colunas: PESSOAS e EMPRESAS */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
@@ -362,6 +351,18 @@ export function GeradorMassaDados() {
                 copiedField={copiedField}
                 onCopy={handleCopy}
               />
+
+              <div className="pt-2 border-t border-slate-100">
+                <label className="inline-flex items-center gap-2.5 text-sm font-medium text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={pessoaPunctuation}
+                    onChange={(e) => setPessoaPunctuation(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                  />
+                  Exibir pontuação (CPF e PIS)
+                </label>
+              </div>
             </div>
           </section>
 
@@ -410,6 +411,18 @@ export function GeradorMassaDados() {
                 copiedField={copiedField}
                 onCopy={handleCopy}
               />
+
+              <div className="pt-2 border-t border-slate-100">
+                <label className="inline-flex items-center gap-2.5 text-sm font-medium text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={empresaPunctuation}
+                    onChange={(e) => setEmpresaPunctuation(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer"
+                  />
+                  Exibir pontuação (CNPJ)
+                </label>
+              </div>
             </div>
           </section>
         </div>
