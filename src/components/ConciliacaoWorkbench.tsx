@@ -129,16 +129,6 @@ export function ConciliacaoWorkbench() {
               </svg>
               Ferramentas
             </Link>
-            <button
-              type="button"
-              onClick={handleCarregarExemplo}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 backdrop-blur-xs px-4 py-2 text-sm font-medium text-slate-100 hover:bg-white/20 hover:text-white transition-all cursor-pointer shadow-xs"
-            >
-              <svg className="h-4 w-4 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
-              </svg>
-              Carregar Exemplo
-            </button>
           </div>
         </div>
       </header>
@@ -241,6 +231,17 @@ export function ConciliacaoWorkbench() {
 
         {/* Botões Centralizados Abaixo dos Quadros */}
         <div className="flex flex-wrap items-center justify-center gap-4 pt-1">
+          <button
+            type="button"
+            onClick={handleCarregarExemplo}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-6 py-3.5 text-base font-semibold text-slate-700 shadow-xs hover:bg-slate-100 hover:border-slate-400 transition-all cursor-pointer"
+          >
+            <svg className="h-4 w-4 text-cyan-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+            Carregar Exemplo
+          </button>
+
           <button
             type="button"
             onClick={handleProcessar}

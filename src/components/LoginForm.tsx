@@ -1,9 +1,28 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AlertCircle, Eye, EyeOff, Lock, LogIn, Mail } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+
+const REMEMBERED_EMAIL_KEY = 'qa-workbench:remembered-email';
+
+function subscribeToStorage(callback: () => void) {
+  window.addEventListener('storage', callback);
+  return () => window.removeEventListener('storage', callback);
+}
+
+function getRememberedEmailSnapshot(): string {
+  try {
+    return window.localStorage.getItem(REMEMBERED_EMAIL_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function getRememberedEmailServerSnapshot(): string {
+  return '';
+}
 
 interface LoginFormProps {
   isConfigured: boolean;
@@ -36,11 +55,32 @@ export default function LoginForm({ isConfigured }: LoginFormProps) {
   const initialError = searchParams.get('error');
   const nextPath = getSafeRedirect(searchParams.get('next'));
 
-  const [email, setEmail] = useState('');
+  const savedEmail = useSyncExternalStore(
+    subscribeToStorage,
+    getRememberedEmailSnapshot,
+    getRememberedEmailServerSnapshot
+  );
+
+  const [emailInput, setEmailInput] = useState<string | null>(null);
   const [password, setPassword] = useState('');
+  const [rememberChoice, setRememberChoice] = useState<boolean | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(initialError);
+
+  const email = emailInput ?? savedEmail;
+  const rememberEmail = rememberChoice ?? Boolean(savedEmail);
+
+  function handleRememberChange(checked: boolean) {
+    setRememberChoice(checked);
+    if (!checked) {
+      try {
+        window.localStorage.removeItem(REMEMBERED_EMAIL_KEY);
+      } catch {
+        // Ignora erro caso o localStorage esteja indisponível
+      }
+    }
+  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -75,6 +115,16 @@ export default function LoginForm({ isConfigured }: LoginFormProps) {
       if (error) {
         setErrorMessage(translateAuthError(error.message));
         return;
+      }
+
+      try {
+        if (rememberEmail) {
+          window.localStorage.setItem(REMEMBERED_EMAIL_KEY, trimmedEmail);
+        } else {
+          window.localStorage.removeItem(REMEMBERED_EMAIL_KEY);
+        }
+      } catch {
+        // Ignora erro caso o localStorage esteja indisponível
       }
 
       router.push(nextPath);
@@ -135,7 +185,7 @@ export default function LoginForm({ isConfigured }: LoginFormProps) {
               autoComplete="email"
               required
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => setEmailInput(e.target.value)}
               placeholder="voce@empresa.com"
               className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
             />
@@ -176,6 +226,16 @@ export default function LoginForm({ isConfigured }: LoginFormProps) {
             </button>
           </div>
         </div>
+
+        <label className="flex items-center gap-2.5 text-sm text-slate-600 select-none cursor-pointer">
+          <input
+            type="checkbox"
+            checked={rememberEmail}
+            onChange={(e) => handleRememberChange(e.target.checked)}
+            className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+          />
+          <span>Lembrar meu e-mail</span>
+        </label>
 
         <button
           type="submit"
