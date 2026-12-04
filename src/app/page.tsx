@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import UserMenu from '@/components/UserMenu';
 
 interface ToolCard {
   href: string;
@@ -119,23 +120,26 @@ export default function HomePage() {
         </svg>
 
         <div className="relative max-w-[108rem] mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12">
-          <div className="flex items-center gap-4">
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 via-indigo-500 to-cyan-400 text-white shadow-lg shadow-blue-500/25 ring-1 ring-white/20">
-              <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M4 6a2 2 0 012-2h4a2 2 0 012 2v4a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 14a2 2 0 012-2h4a2 2 0 012 2v4a2 2 0 01-2 2h-4a2 2 0 01-2-2v-4z" />
-              </svg>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 via-indigo-500 to-cyan-400 text-white shadow-lg shadow-blue-500/25 ring-1 ring-white/20">
+                <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 6a2 2 0 012-2h4a2 2 0 012 2v4a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 14a2 2 0 012-2h4a2 2 0 012 2v4a2 2 0 01-2 2h-4a2 2 0 01-2-2v-4z" />
+                </svg>
+              </div>
+              <div>
+                <span className="inline-flex items-center rounded-full bg-blue-500/15 px-3 py-0.5 text-xs font-semibold text-blue-200 ring-1 ring-inset ring-blue-400/30 mb-2">
+                  Suite de Ferramentas • QA &amp; Folha de Pagamento
+                </span>
+                <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white">
+                  QA Workbench
+                </h1>
+                <p className="text-sm sm:text-base text-slate-300 mt-1.5 max-w-2xl">
+                  Selecione abaixo a ferramenta desejada para análise, conferência e testes funcionais de folha de pagamento.
+                </p>
+              </div>
             </div>
-            <div>
-              <span className="inline-flex items-center rounded-full bg-blue-500/15 px-3 py-0.5 text-xs font-semibold text-blue-200 ring-1 ring-inset ring-blue-400/30 mb-2">
-                Suite de Ferramentas • QA &amp; Folha de Pagamento
-              </span>
-              <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white">
-                QA Workbench
-              </h1>
-              <p className="text-sm sm:text-base text-slate-300 mt-1.5 max-w-2xl">
-                Selecione abaixo a ferramenta desejada para análise, conferência e testes funcionais de folha de pagamento.
-              </p>
-            </div>
+            <UserMenu />
           </div>
         </div>
       </header>
@@ -148,7 +152,7 @@ export default function HomePage() {
               Ferramentas Disponíveis
             </h2>
             <p className="text-sm text-slate-500 mt-0.5">
-              Todas as operações são executadas localmente no navegador, sem necessidade de login.
+              Todas as operações são executadas localmente no navegador com acesso autenticado.
             </p>
           </div>
           <span className="hidden sm:inline-flex items-center rounded-full bg-slate-200/80 px-3 py-1 text-xs font-semibold text-slate-700">
