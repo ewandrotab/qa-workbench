@@ -29,7 +29,7 @@ const TOOLS: ToolCard[] = [
     badgeClass: 'bg-amber-50 text-amber-800 border-amber-200/80',
     iconBgClass: 'from-amber-500 to-orange-500 shadow-amber-500/25',
     icon: (
-      <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
         <path strokeLinecap="round" strokeLinejoin="round" d="M4 7v10c0 2 3.6 3 8 3s8-1 8-3V7M4 7c0 2 3.6 3 8 3s8-1 8-3M4 7c0-2 3.6-3 8-3s8 1 8 3M4 12c0 2 3.6 3 8 3s8-1 8-3" />
       </svg>
     ),
@@ -49,7 +49,7 @@ const TOOLS: ToolCard[] = [
     badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200/80',
     iconBgClass: 'from-indigo-600 to-violet-500 shadow-indigo-500/25',
     icon: (
-      <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
         <rect x="3" y="4" width="18" height="18" rx="3" />
         <path strokeLinecap="round" d="M16 2v4M8 2v4M3 10h18M8 14h4m-4 4h8" />
       </svg>
@@ -70,7 +70,7 @@ const TOOLS: ToolCard[] = [
     badgeClass: 'bg-blue-50 text-blue-700 border-blue-200/80',
     iconBgClass: 'from-blue-600 to-cyan-500 shadow-blue-500/25',
     icon: (
-      <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
         <path strokeLinecap="round" strokeLinejoin="round" d="M9 17v-6m4 6V7m4 10v-4M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z" />
       </svg>
     ),
@@ -90,8 +90,28 @@ const TOOLS: ToolCard[] = [
     badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
     iconBgClass: 'from-emerald-600 to-teal-500 shadow-emerald-500/25',
     icon: (
-      <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
         <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+      </svg>
+    ),
+  },
+  {
+    href: '/biblioteca-prompts',
+    title: 'Biblioteca de Prompts QA',
+    badge: 'IA Generativa • Supabase',
+    description:
+      'Catálogo compartilhado com 50 modelos prontos para análise de requisitos, cenários, BDD, bugs e riscos, além de cadastro de prompts personalizados.',
+    highlights: [
+      '50 prompts estruturados em 10 categorias de Qualidade de Software',
+      'Preenchimento interativo de variáveis entre [colchetes] antes de copiar',
+      'Busca, favoritos por usuário e cadastro compartilhado no Supabase',
+    ],
+    accentGradient: 'from-violet-600 to-fuchsia-500',
+    badgeClass: 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200/80',
+    iconBgClass: 'from-violet-600 to-fuchsia-500 shadow-fuchsia-500/25',
+    icon: (
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456z" />
       </svg>
     ),
   },
@@ -160,46 +180,46 @@ export default function HomePage() {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-7">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
           {TOOLS.map((tool) => (
             <Link
               key={tool.href}
               href={tool.href}
-              className="group relative flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-6 sm:p-7 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:border-slate-300 overflow-hidden"
+              className="group relative flex flex-col justify-between rounded-xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:border-slate-300 overflow-hidden"
             >
               <div
-                className={`absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r ${tool.accentGradient}`}
+                className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${tool.accentGradient}`}
               />
 
               <div>
-                <div className="flex items-start justify-between gap-4 mb-5 pt-1">
+                <div className="flex items-start justify-between gap-3 mb-3 pt-0.5">
                   <div
-                    className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${tool.iconBgClass} text-white shadow-md`}
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br ${tool.iconBgClass} text-white shadow-sm`}
                   >
                     {tool.icon}
                   </div>
                   <span
-                    className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${tool.badgeClass}`}
+                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${tool.badgeClass}`}
                   >
                     {tool.badge}
                   </span>
                 </div>
 
-                <h3 className="text-xl font-bold text-slate-900 group-hover:text-blue-700 transition-colors">
+                <h3 className="text-base font-bold text-slate-900 group-hover:text-blue-700 transition-colors">
                   {tool.title}
                 </h3>
-                <p className="mt-2 text-sm sm:text-base text-slate-600 leading-relaxed">
+                <p className="mt-1.5 text-xs sm:text-[13px] text-slate-600 leading-relaxed">
                   {tool.description}
                 </p>
 
-                <ul className="mt-5 space-y-2 border-t border-slate-100 pt-4">
+                <ul className="mt-3.5 space-y-1.5 border-t border-slate-100 pt-3">
                   {tool.highlights.map((item) => (
                     <li
                       key={item}
-                      className="flex items-center gap-2.5 text-sm text-slate-700"
+                      className="flex items-start gap-2 text-xs text-slate-700 leading-snug"
                     >
-                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-                        <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                        <svg className="h-2.5 w-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                           <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                         </svg>
                       </span>
@@ -209,10 +229,10 @@ export default function HomePage() {
                 </ul>
               </div>
 
-              <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-sm font-semibold text-blue-600 group-hover:text-blue-700">
+              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-blue-600 group-hover:text-blue-700">
                 <span>Abrir ferramenta</span>
-                <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-blue-50 group-hover:bg-blue-600 group-hover:text-white transition-colors">
-                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-blue-50 group-hover:bg-blue-600 group-hover:text-white transition-colors">
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
                   </svg>
                 </span>
