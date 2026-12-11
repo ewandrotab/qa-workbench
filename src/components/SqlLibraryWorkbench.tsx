@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
+  Archive,
+  ArchiveRestore,
   ArrowLeft,
   Check,
   CheckCircle2,
@@ -269,8 +271,10 @@ export function SqlLibraryWorkbench() {
   const [formSqlCode, setFormSqlCode] = useState('');
   const [formParameterTypes, setFormParameterTypes] = useState<SqlParameterTypeMap>({});
   const [formIsPublic, setFormIsPublic] = useState(true);
+  const [formIsActive, setFormIsActive] = useState(true);
   const [commandFormError, setCommandFormError] = useState<string | null>(null);
   const [savingCommand, setSavingCommand] = useState(false);
+  const [togglingStatusId, setTogglingStatusId] = useState<string | null>(null);
 
   // Modal de Exclusão de Comando
   const [deleteCommandTarget, setDeleteCommandTarget] =
@@ -383,6 +387,7 @@ export function SqlLibraryWorkbench() {
             tags: Array.isArray(row.tags) ? row.tags : [],
             description: typeof row.description === 'string' ? row.description : '',
             is_public: typeof row.is_public === 'boolean' ? row.is_public : true,
+            is_active: typeof row.is_active === 'boolean' ? row.is_active : true,
             parameter_types: mergedParamTypes,
           };
         }
@@ -457,6 +462,17 @@ export function SqlLibraryWorkbench() {
     [categories]
   );
 
+  const activeCommands = useMemo(
+    () => commands.filter((cmd) => cmd.is_active),
+    [commands]
+  );
+
+  const inactiveCount = useMemo(
+    () => commands.length - activeCommands.length,
+    [commands.length, activeCommands.length]
+  );
+
+  // Total de comandos por categoria (ativos + inativos) — usado na tela "Gerenciar categorias"
   const countsByCategoryId = useMemo(() => {
     const counts = new Map<string, number>();
     for (const cmd of commands) {
@@ -467,35 +483,46 @@ export function SqlLibraryWorkbench() {
     return counts;
   }, [commands, categoryMap]);
 
+  // Comandos ativos por categoria — exibido nos filtros do menu lateral
+  const activeCountsByCategoryId = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const cmd of activeCommands) {
+      if (cmd.category_id && categoryMap.has(cmd.category_id)) {
+        counts.set(cmd.category_id, (counts.get(cmd.category_id) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [activeCommands, categoryMap]);
+
   const uncategorizedCount = useMemo(() => {
     let count = 0;
-    for (const cmd of commands) {
+    for (const cmd of activeCommands) {
       if (!cmd.category_id || !categoryMap.has(cmd.category_id)) {
         count += 1;
       }
     }
     return count;
-  }, [commands, categoryMap]);
+  }, [activeCommands, categoryMap]);
 
   const favoritesCount = useMemo(() => {
     let count = 0;
-    for (const cmd of commands) {
+    for (const cmd of activeCommands) {
       if (favoriteIds.has(cmd.id)) {
         count += 1;
       }
     }
     return count;
-  }, [commands, favoriteIds]);
+  }, [activeCommands, favoriteIds]);
 
   const privateCount = useMemo(() => {
     let count = 0;
-    for (const cmd of commands) {
+    for (const cmd of activeCommands) {
       if (!cmd.is_public) {
         count += 1;
       }
     }
     return count;
-  }, [commands]);
+  }, [activeCommands]);
 
   const effectiveSidebarFilter = useMemo<SqlSidebarFilter>(() => {
     if (sidebarFilter.type === 'uncategorized' && uncategorizedCount === 0) {
@@ -529,18 +556,19 @@ export function SqlLibraryWorkbench() {
   const emptyStateKind = useMemo(
     () =>
       getSqlEmptyStateKind({
-        totalCommands: commands.length,
+        totalCommands: activeCommands.length,
         filteredCount: filteredCommands.length,
         search,
         filter: effectiveSidebarFilter,
       }),
-    [commands.length, filteredCommands.length, search, effectiveSidebarFilter]
+    [activeCommands.length, filteredCommands.length, search, effectiveSidebarFilter]
   );
 
   const activeFilterLabel = useMemo(() => {
     if (effectiveSidebarFilter.type === 'all') return 'Todos os comandos';
     if (effectiveSidebarFilter.type === 'favorites') return 'Favoritos';
     if (effectiveSidebarFilter.type === 'private') return 'Privados';
+    if (effectiveSidebarFilter.type === 'inactive') return 'Inativos';
     if (effectiveSidebarFilter.type === 'uncategorized') return UNCATEGORIZED_LABEL;
     return categoryMap.get(effectiveSidebarFilter.categoryId)?.name ?? 'Categoria';
   }, [effectiveSidebarFilter, categoryMap]);
@@ -716,6 +744,7 @@ export function SqlLibraryWorkbench() {
     setFormSqlCode('');
     setFormParameterTypes({});
     setFormIsPublic(effectiveSidebarFilter.type !== 'private');
+    setFormIsActive(true);
     setCommandFormError(null);
     setShowCategorySuggestions(false);
     setIsCommandModalOpen(true);
@@ -732,9 +761,52 @@ export function SqlLibraryWorkbench() {
     setFormSqlCode(command.sql_code);
     setFormParameterTypes(sanitizeParameterTypes(command.parameter_types));
     setFormIsPublic(command.is_public);
+    setFormIsActive(command.is_active);
     setCommandFormError(null);
     setShowCategorySuggestions(false);
     setIsCommandModalOpen(true);
+  }
+
+  async function handleToggleActiveStatus(command: SqlCommandRecord) {
+    const nextIsActive = !command.is_active;
+    setTogglingStatusId(command.id);
+    setFeedback(null);
+
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from('sql_commands')
+        .update({ is_active: nextIsActive })
+        .eq('id', command.id);
+
+      if (error) {
+        const missingStatusCol =
+          error.code === '42703' ||
+          error.code === 'PGRST204' ||
+          error.message.toLowerCase().includes('is_active');
+        setFeedback({
+          type: 'error',
+          text: missingStatusCol
+            ? 'A coluna de status (is_active) ainda não foi criada no Supabase. Execute a migração 20261211_sql_library_status.sql no SQL Editor.'
+            : `Não foi possível alterar o status do comando: ${error.message}`,
+        });
+        return;
+      }
+
+      setCommands((prev) =>
+        prev.map((item) =>
+          item.id === command.id ? { ...item, is_active: nextIsActive } : item
+        )
+      );
+      setFeedback({
+        type: 'success',
+        text: nextIsActive
+          ? `Comando “${command.name}” reativado.`
+          : `Comando “${command.name}” movido para Inativos.`,
+      });
+    } finally {
+      setTogglingStatusId(null);
+    }
   }
 
   async function handleSaveCommand(e: React.FormEvent) {
@@ -842,6 +914,7 @@ export function SqlLibraryWorkbench() {
         description: formDescription.trim(),
         sql_code: normalizedSql,
         is_public: effectiveIsPublic,
+        is_active: formIsActive,
         updated_at: nowIso,
       };
 
@@ -851,6 +924,15 @@ export function SqlLibraryWorkbench() {
         return (
           (err.code === '42703' || err.code === 'PGRST204') &&
           msg.includes('parameter_types')
+        );
+      };
+
+      const isMissingStatusCol = (err: { code?: string; message?: string } | null) => {
+        if (!err) return false;
+        const msg = (err.message ?? '').toLowerCase();
+        return (
+          (err.code === '42703' || err.code === 'PGRST204') &&
+          msg.includes('is_active')
         );
       };
 
@@ -877,6 +959,12 @@ export function SqlLibraryWorkbench() {
         }
 
         if (error) {
+          if (isMissingStatusCol(error)) {
+            setCommandFormError(
+              'A coluna de status (is_active) ainda não foi criada no Supabase. Execute a migração 20261211_sql_library_status.sql no SQL Editor.'
+            );
+            return;
+          }
           const missingVisibilityCol =
             error.code === '42703' ||
             error.code === 'PGRST204' ||
@@ -895,6 +983,7 @@ export function SqlLibraryWorkbench() {
             tags: Array.isArray(data.tags) ? data.tags : [],
             description: typeof data.description === 'string' ? data.description : '',
             is_public: typeof data.is_public === 'boolean' ? data.is_public : true,
+            is_active: typeof data.is_active === 'boolean' ? data.is_active : true,
             parameter_types: savedParameterTypes,
           };
         }
@@ -919,6 +1008,12 @@ export function SqlLibraryWorkbench() {
         }
 
         if (error) {
+          if (isMissingStatusCol(error)) {
+            setCommandFormError(
+              'A coluna de status (is_active) ainda não foi criada no Supabase. Execute a migração 20261211_sql_library_status.sql no SQL Editor.'
+            );
+            return;
+          }
           const missingVisibilityCol =
             error.code === '42703' ||
             error.code === 'PGRST204' ||
@@ -937,6 +1032,7 @@ export function SqlLibraryWorkbench() {
             tags: Array.isArray(data.tags) ? data.tags : [],
             description: typeof data.description === 'string' ? data.description : '',
             is_public: typeof data.is_public === 'boolean' ? data.is_public : true,
+            is_active: typeof data.is_active === 'boolean' ? data.is_active : true,
             parameter_types: savedParameterTypes,
           };
         }
@@ -967,7 +1063,9 @@ export function SqlLibraryWorkbench() {
 
         if (!visibleWithCurrentFilters) {
           setSearch('');
-          setSidebarFilter({ type: 'all' });
+          setSidebarFilter(
+            savedCommand.is_active ? { type: 'all' } : { type: 'inactive' }
+          );
         }
 
         setFeedback({
@@ -1545,7 +1643,7 @@ export function SqlLibraryWorkbench() {
                     Meus comandos SQL
                   </h2>
                   <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
-                    {commands.length}
+                    {activeCommands.length}
                   </span>
                 </div>
 
@@ -1660,7 +1758,7 @@ export function SqlLibraryWorkbench() {
                             : 'bg-slate-100 text-slate-600'
                         }`}
                       >
-                        {commands.length}
+                        {activeCommands.length}
                       </span>
                     </button>
 
@@ -1723,6 +1821,36 @@ export function SqlLibraryWorkbench() {
                         {privateCount}
                       </span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setSidebarFilter({ type: 'inactive' })}
+                      className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                        effectiveSidebarFilter.type === 'inactive'
+                          ? 'bg-slate-200/80 text-slate-900 font-semibold ring-1 ring-inset ring-slate-300'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <Archive
+                          className={`h-4 w-4 shrink-0 ${
+                            effectiveSidebarFilter.type === 'inactive'
+                              ? 'text-slate-700'
+                              : 'text-slate-400'
+                          }`}
+                        />
+                        <span className="truncate">Inativos</span>
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                          effectiveSidebarFilter.type === 'inactive'
+                            ? 'bg-slate-300/80 text-slate-800'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {inactiveCount}
+                      </span>
+                    </button>
                   </nav>
 
                   {/* Lista de categorias */}
@@ -1738,7 +1866,7 @@ export function SqlLibraryWorkbench() {
                     ) : (
                       <div className="space-y-0.5 max-h-[240px] overflow-y-auto pr-0.5">
                         {sortedCategories.map((cat) => {
-                          const count = countsByCategoryId.get(cat.id) ?? 0;
+                          const count = activeCountsByCategoryId.get(cat.id) ?? 0;
                           const isSelected =
                             effectiveSidebarFilter.type === 'category' &&
                             effectiveSidebarFilter.categoryId === cat.id;
@@ -1845,6 +1973,8 @@ export function SqlLibraryWorkbench() {
                           <Search className="h-6 w-6" />
                         ) : emptyStateKind === 'private_empty' ? (
                           <Lock className="h-6 w-6" />
+                        ) : emptyStateKind === 'inactive_empty' ? (
+                          <Archive className="h-6 w-6" />
                         ) : emptyStateKind === 'category_empty' ? (
                           <Folder className="h-6 w-6" />
                         ) : (
@@ -1898,6 +2028,17 @@ export function SqlLibraryWorkbench() {
                             <Plus className="h-3.5 w-3.5" />
                             Novo comando privado
                           </button>
+                        </>
+                      )}
+
+                      {emptyStateKind === 'inactive_empty' && (
+                        <>
+                          <p className="text-sm font-semibold text-slate-800">
+                            Nenhum comando inativo
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            Comandos marcados como inativos ficam guardados aqui, separados da sua lista principal de uso diário, sem precisar excluí-los.
+                          </p>
                         </>
                       )}
 
@@ -2005,6 +2146,15 @@ export function SqlLibraryWorkbench() {
                                       Privado
                                     </span>
                                   )}
+                                  {!cmd.is_active && (
+                                    <span
+                                      title="Comando inativo"
+                                      className="inline-flex items-center gap-1 rounded-md bg-slate-200/80 border border-slate-300/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700"
+                                    >
+                                      <Archive className="h-2.5 w-2.5" />
+                                      Inativo
+                                    </span>
+                                  )}
                                 </div>
                               </div>
 
@@ -2078,6 +2228,12 @@ export function SqlLibraryWorkbench() {
                                 <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 border border-violet-200/80 px-2.5 py-0.5 text-xs font-semibold text-violet-800">
                                   <Lock className="h-3 w-3" />
                                   Apenas para mim
+                                </span>
+                              )}
+                              {!effectiveSelectedCommand.is_active && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-slate-200/80 border border-slate-300/80 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                                  <Archive className="h-3 w-3" />
+                                  Inativo
                                 </span>
                               )}
                               <span className="inline-flex items-center gap-1 text-xs text-slate-500">
@@ -2208,6 +2364,35 @@ export function SqlLibraryWorkbench() {
                           >
                             <Edit3 className="h-3.5 w-3.5" />
                             Editar
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={togglingStatusId === effectiveSelectedCommand.id}
+                            onClick={() =>
+                              void handleToggleActiveStatus(effectiveSelectedCommand)
+                            }
+                            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors disabled:opacity-60 cursor-pointer ${
+                              effectiveSelectedCommand.is_active
+                                ? 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                                : 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                            }`}
+                          >
+                            {effectiveSelectedCommand.is_active ? (
+                              <>
+                                <Archive className="h-3.5 w-3.5" />
+                                {togglingStatusId === effectiveSelectedCommand.id
+                                  ? 'Inativando...'
+                                  : 'Inativar'}
+                              </>
+                            ) : (
+                              <>
+                                <ArchiveRestore className="h-3.5 w-3.5" />
+                                {togglingStatusId === effectiveSelectedCommand.id
+                                  ? 'Reativando...'
+                                  : 'Reativar'}
+                              </>
+                            )}
                           </button>
 
                           <button
@@ -2596,6 +2781,64 @@ export function SqlLibraryWorkbench() {
                   );
                 })()}
               </div>
+
+              {/* Status (exibido na edição para permitir inativar ou reativar) */}
+              {editingCommand && (
+                <div>
+                  <span className="block text-sm font-semibold text-slate-700 mb-1.5">
+                    Status
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setFormIsActive(true)}
+                      className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition-all cursor-pointer ${
+                        formIsActive
+                          ? 'border-emerald-500 bg-emerald-50/70 ring-2 ring-emerald-500/20'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      <CheckCircle2
+                        className={`h-4 w-4 mt-0.5 shrink-0 ${
+                          formIsActive ? 'text-emerald-600' : 'text-slate-400'
+                        }`}
+                      />
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900">
+                          Ativo
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          Exibido na biblioteca principal e nas categorias
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setFormIsActive(false)}
+                      className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition-all cursor-pointer ${
+                        !formIsActive
+                          ? 'border-slate-500 bg-slate-100/80 ring-2 ring-slate-500/20'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      <Archive
+                        className={`h-4 w-4 mt-0.5 shrink-0 ${
+                          !formIsActive ? 'text-slate-700' : 'text-slate-400'
+                        }`}
+                      />
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900">
+                          Inativo
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          Guardado apenas na lista separada de Inativos
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Tags */}
               <div>

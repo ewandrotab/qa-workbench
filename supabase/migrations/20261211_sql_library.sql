@@ -23,6 +23,7 @@ create table if not exists public.sql_commands (
   description text not null default '',
   sql_code text not null,
   is_public boolean not null default true,
+  is_active boolean not null default true,
   parameter_types jsonb not null default '{}'::jsonb,
   created_by uuid references auth.users(id) on delete set null default auth.uid(),
   created_at timestamptz not null default now(),
@@ -37,6 +38,9 @@ create index if not exists sql_commands_updated_at_idx
 
 create index if not exists sql_commands_visibility_idx
   on public.sql_commands (is_public, created_by);
+
+create index if not exists sql_commands_is_active_idx
+  on public.sql_commands (is_active);
 
 create table if not exists public.sql_command_favorites (
   user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),

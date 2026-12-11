@@ -47,6 +47,7 @@ export interface SqlCommandRecord {
   description: string;
   sql_code: string;
   is_public: boolean;
+  is_active: boolean;
   parameter_types: SqlParameterTypeMap;
   created_by: string | null;
   created_at: string;
@@ -59,6 +60,7 @@ export type SqlSidebarFilter =
   | { type: 'all' }
   | { type: 'favorites' }
   | { type: 'private' }
+  | { type: 'inactive' }
   | { type: 'uncategorized' }
   | { type: 'category'; categoryId: string };
 
@@ -75,6 +77,7 @@ export type SqlEmptyStateKind =
   | 'search_empty'
   | 'favorites_empty'
   | 'private_empty'
+  | 'inactive_empty'
   | 'category_empty';
 
 export type SqlTokenType =
@@ -224,6 +227,13 @@ export function filterAndSortSqlCommands(
   const normalizedQuery = normalizeForComparison(options.search);
 
   const filtered = commands.filter((cmd) => {
+    if (options.filter.type === 'inactive') {
+      if (cmd.is_active) return false;
+    } else {
+      // Demais visões exibem apenas comandos ativos, separando os inativos em sua própria lista
+      if (!cmd.is_active) return false;
+    }
+
     if (options.filter.type === 'favorites' && !options.favoriteIds.has(cmd.id)) {
       return false;
     }
@@ -280,8 +290,9 @@ export function getSqlEmptyStateKind(params: {
   filter: SqlSidebarFilter;
 }): SqlEmptyStateKind | null {
   if (params.filteredCount > 0) return null;
-  if (params.totalCommands === 0) return 'library_empty';
   if (params.search.trim().length > 0) return 'search_empty';
+  if (params.filter.type === 'inactive') return 'inactive_empty';
+  if (params.totalCommands === 0) return 'library_empty';
   if (params.filter.type === 'favorites') return 'favorites_empty';
   if (params.filter.type === 'private') return 'private_empty';
   return 'category_empty';
@@ -780,6 +791,7 @@ create table if not exists public.sql_commands (
   description text not null default '',
   sql_code text not null,
   is_public boolean not null default true,
+  is_active boolean not null default true,
   parameter_types jsonb not null default '{}'::jsonb,
   created_by uuid references auth.users(id) on delete set null default auth.uid(),
   created_at timestamptz not null default now(),
@@ -794,6 +806,9 @@ create index if not exists sql_commands_updated_at_idx
 
 create index if not exists sql_commands_visibility_idx
   on public.sql_commands (is_public, created_by);
+
+create index if not exists sql_commands_is_active_idx
+  on public.sql_commands (is_active);
 
 create table if not exists public.sql_command_favorites (
   user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),

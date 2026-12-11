@@ -46,6 +46,7 @@ const sampleCommands: SqlCommandRecord[] = [
     description: 'Verifica eventos de remuneração aguardando retorno da fila.',
     sql_code: "SELECT TOP 50 *\nFROM dbo.ESocialEventos\nWHERE Tipo = 'S-1200'",
     is_public: true,
+    is_active: true,
     parameter_types: {},
     created_by: 'u-1',
     created_at: '2026-12-10T09:00:00Z',
@@ -59,6 +60,7 @@ const sampleCommands: SqlCommandRecord[] = [
     description: 'Compara base previdenciária calculada com a rubrica.',
     sql_code: 'SELECT FuncionarioId, BaseINSS\nFROM dbo.FolhaCalculo -- conferência',
     is_public: false,
+    is_active: true,
     parameter_types: {},
     created_by: 'u-1',
     created_at: '2026-12-10T08:00:00Z',
@@ -72,6 +74,7 @@ const sampleCommands: SqlCommandRecord[] = [
     description: 'Consulta rápida sem categoria definida.',
     sql_code: 'SELECT name FROM tempdb.sys.tables;',
     is_public: true,
+    is_active: true,
     parameter_types: {},
     created_by: 'u-1',
     created_at: '2026-12-10T07:00:00Z',
@@ -211,6 +214,44 @@ describe('Filtering, searching, sorting, and empty states', () => {
       categoryMap,
     });
     assert.deepEqual(privateOnly.map((c) => c.id), ['cmd-2']);
+
+    const withInactive: SqlCommandRecord[] = [
+      ...sampleCommands,
+      {
+        id: 'cmd-inactive',
+        name: 'Consulta legada descontinuada',
+        category_id: 'cat-esocial',
+        tags: ['Legado'],
+        description: 'Não utilizada mais.',
+        sql_code: 'SELECT 1;',
+        is_public: true,
+        is_active: false,
+        parameter_types: {},
+        created_by: 'u-1',
+        created_at: '2026-12-01T07:00:00Z',
+        updated_at: '2026-12-01T07:00:00Z',
+      },
+    ];
+
+    // Comandos inativos não aparecem em "Todos os comandos" nem em categorias
+    const activeAll = filterAndSortSqlCommands(withInactive, {
+      search: '',
+      filter: { type: 'all' },
+      sort: 'recent',
+      favoriteIds: favorites,
+      categoryMap,
+    });
+    assert.equal(activeAll.some((c) => c.id === 'cmd-inactive'), false);
+
+    // Comandos inativos aparecem exclusivamente no filtro "Inativos"
+    const inactiveOnly = filterAndSortSqlCommands(withInactive, {
+      search: '',
+      filter: { type: 'inactive' },
+      sort: 'recent',
+      favoriteIds: favorites,
+      categoryMap,
+    });
+    assert.deepEqual(inactiveOnly.map((c) => c.id), ['cmd-inactive']);
   });
 
   it('classifies empty states accurately', () => {
@@ -249,6 +290,15 @@ describe('Filtering, searching, sorting, and empty states', () => {
         filter: { type: 'private' },
       }),
       'private_empty'
+    );
+    assert.equal(
+      getSqlEmptyStateKind({
+        totalCommands: 3,
+        filteredCount: 0,
+        search: '',
+        filter: { type: 'inactive' },
+      }),
+      'inactive_empty'
     );
     assert.equal(
       getSqlEmptyStateKind({
