@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import {
   UNCATEGORIZED_LABEL,
   buildSqlLibrarySetupSql,
+  evaluateSqlParameters,
+  extractSqlParameters,
   filterAndSortSqlCommands,
+  getDefaultSqlParameterType,
   getSqlEmptyStateKind,
   highlightSqlLines,
   normalizeForComparison,
   parseTagsInput,
   resolveCommandCategoryName,
+  validateAndFormatSqlParameter,
   validateCategoryName,
   type SqlCategoryRecord,
   type SqlCommandRecord,
@@ -42,6 +46,7 @@ const sampleCommands: SqlCommandRecord[] = [
     description: 'Verifica eventos de remuneração aguardando retorno da fila.',
     sql_code: "SELECT TOP 50 *\nFROM dbo.ESocialEventos\nWHERE Tipo = 'S-1200'",
     is_public: true,
+    parameter_types: {},
     created_by: 'u-1',
     created_at: '2026-12-10T09:00:00Z',
     updated_at: '2026-12-11T09:00:00Z',
@@ -54,6 +59,7 @@ const sampleCommands: SqlCommandRecord[] = [
     description: 'Compara base previdenciária calculada com a rubrica.',
     sql_code: 'SELECT FuncionarioId, BaseINSS\nFROM dbo.FolhaCalculo -- conferência',
     is_public: false,
+    parameter_types: {},
     created_by: 'u-1',
     created_at: '2026-12-10T08:00:00Z',
     updated_at: '2026-12-11T10:30:00Z',
@@ -66,6 +72,7 @@ const sampleCommands: SqlCommandRecord[] = [
     description: 'Consulta rápida sem categoria definida.',
     sql_code: 'SELECT name FROM tempdb.sys.tables;',
     is_public: true,
+    parameter_types: {},
     created_by: 'u-1',
     created_at: '2026-12-10T07:00:00Z',
     updated_at: '2026-12-10T12:00:00Z',
@@ -297,12 +304,111 @@ describe('SQL syntax highlighter', () => {
 });
 
 describe('Setup SQL builder', () => {
-  it('contains sql_categories, sql_commands, sql_command_favorites, is_public and on delete set null', () => {
+  it('contains sql_categories, sql_commands, sql_command_favorites, is_public, parameter_types and on delete set null', () => {
     const sql = buildSqlLibrarySetupSql();
     assert.match(sql, /create table if not exists public\.sql_categories/i);
     assert.match(sql, /create table if not exists public\.sql_commands/i);
     assert.match(sql, /create table if not exists public\.sql_command_favorites/i);
     assert.match(sql, /is_public boolean not null default true/i);
+    assert.match(sql, /parameter_types jsonb not null default '\{\}'::jsonb/i);
     assert.match(sql, /on delete set null/i);
+  });
+});
+
+describe('Reusable SQL parameters', () => {
+  it('detects markers in first-appearance order and ignores strings, comments, and delimited identifiers', () => {
+    const sql = [
+      '-- ignorar {{comentario_linha}}',
+      '/* ignorar {{comentario_bloco}} */',
+      "SELECT '{{em_string}}', N'{{em_nstring}}', [{{em_colchete}}], \"{{em_aspas}}\"",
+      'FROM dbo.exemplo',
+      'WHERE cd_empresa = {{empresa}}',
+      '  AND competencia = {{competencia}}',
+      '  AND filial = {{empresa}}',
+      '  AND nome = {{nome}};',
+    ].join('\n');
+
+    const params = extractSqlParameters(sql);
+    assert.deepEqual(
+      params.map((p) => ({ name: p.name, count: p.occurrenceCount })),
+      [
+        { name: 'empresa', count: 2 },
+        { name: 'competencia', count: 1 },
+        { name: 'nome', count: 1 },
+      ]
+    );
+  });
+
+  it('infers default parameter types correctly', () => {
+    assert.equal(getDefaultSqlParameterType('empresa'), 'integer');
+    assert.equal(getDefaultSqlParameterType('cd_empresa'), 'integer');
+    assert.equal(getDefaultSqlParameterType('competencia'), 'competencia');
+    assert.equal(getDefaultSqlParameterType('nome'), 'text');
+  });
+
+  it('validates and formats integer, competencia (MM/AAAA), and Unicode text literals', () => {
+    assert.deepEqual(validateAndFormatSqlParameter('28', 'integer'), {
+      valid: true,
+      error: null,
+      formattedSql: '28',
+    });
+    assert.equal(validateAndFormatSqlParameter('28.5', 'integer').valid, false);
+    assert.equal(validateAndFormatSqlParameter('28a', 'integer').valid, false);
+    assert.equal(validateAndFormatSqlParameter('1+1', 'integer').valid, false);
+
+    assert.deepEqual(validateAndFormatSqlParameter('08/2026', 'competencia'), {
+      valid: true,
+      error: null,
+      formattedSql: "'08/2026'",
+    });
+    assert.equal(validateAndFormatSqlParameter('13/2026', 'competencia').valid, false);
+    assert.equal(validateAndFormatSqlParameter('00/2026', 'competencia').valid, false);
+    assert.equal(validateAndFormatSqlParameter('8/2026', 'competencia').valid, false);
+    assert.equal(validateAndFormatSqlParameter('08/26', 'competencia').valid, false);
+
+    assert.deepEqual(validateAndFormatSqlParameter("O'Brien", 'text'), {
+      valid: true,
+      error: null,
+      formattedSql: "'O''Brien'",
+    });
+    assert.deepEqual(validateAndFormatSqlParameter('S-2299', 'text'), {
+      valid: true,
+      error: null,
+      formattedSql: "'S-2299'",
+    });
+    assert.equal(validateAndFormatSqlParameter('   ', 'text').valid, false);
+  });
+
+  it('keeps template preview while invalid and fills all occurrences when valid without mutating ignored contexts', () => {
+    const template = [
+      'DECLARE @Empresa int = {{empresa}};',
+      'DECLARE @Competencia char(7) = {{competencia}};',
+      '',
+      "SELECT cd_empresa, competencia, '{{empresa}}' AS literal_fixo -- {{competencia}}",
+      'FROM dbo.exemplo_bases_inss',
+      'WHERE cd_empresa = @Empresa',
+      '  AND cd_matriz = {{empresa}}',
+      '  AND competencia = @Competencia;',
+    ].join('\n');
+
+    const incomplete = evaluateSqlParameters(template, undefined, {
+      empresa: '28',
+      competencia: '',
+    });
+    assert.equal(incomplete.allValid, false);
+    assert.equal(incomplete.filledSql, null);
+    assert.equal(incomplete.previewSql, template);
+
+    const complete = evaluateSqlParameters(template, undefined, {
+      empresa: '28',
+      competencia: '08/2026',
+    });
+    assert.equal(complete.allValid, true);
+    assert.ok(complete.filledSql !== null);
+    assert.match(complete.filledSql!, /DECLARE @Empresa int = 28;/);
+    assert.match(complete.filledSql!, /DECLARE @Competencia char\(7\) = '08\/2026';/);
+    assert.match(complete.filledSql!, /AND cd_matriz = 28/);
+    // Ignored contexts remain untouched
+    assert.match(complete.filledSql!, /'\{\{empresa\}\}' AS literal_fixo -- \{\{competencia\}\}/);
   });
 });

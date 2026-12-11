@@ -20,6 +20,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Star,
   Tag,
   Trash2,
@@ -28,25 +29,96 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import UserMenu from '@/components/UserMenu';
 import {
+  SQL_PARAMETER_TYPE_LABELS,
   UNCATEGORIZED_LABEL,
   buildSqlLibrarySetupSql,
+  evaluateSqlParameters,
+  extractSqlParameters,
   filterAndSortSqlCommands,
   formatTagsInput,
   formatUpdatedAtPtBr,
+  getDefaultSqlParameterType,
   getSqlEmptyStateKind,
   highlightSqlLines,
   isReservedUncategorizedName,
   normalizeForComparison,
   parseTagsInput,
   resolveCommandCategoryName,
+  resolveSqlParameterTypes,
+  sanitizeParameterTypes,
   sortCategoriesByName,
   validateCategoryName,
   type SqlCategoryRecord,
   type SqlCommandRecord,
+  type SqlParameterType,
+  type SqlParameterTypeMap,
   type SqlSidebarFilter,
   type SqlSortOption,
   type SqlTokenType,
 } from '@/lib/sqlLibrary';
+
+const PARAM_TYPES_STORAGE_KEY = 'qa-workbench:sql-param-types';
+
+function readStoredParameterTypesMap(): Record<string, SqlParameterTypeMap> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(PARAM_TYPES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {};
+    }
+    const result: Record<string, SqlParameterTypeMap> = {};
+    for (const [cmdId, mapVal] of Object.entries(parsed as Record<string, unknown>)) {
+      result[cmdId] = sanitizeParameterTypes(mapVal);
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function saveStoredParameterTypes(
+  commandId: string,
+  types: SqlParameterTypeMap
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const all = readStoredParameterTypesMap();
+    if (Object.keys(types).length === 0) {
+      delete all[commandId];
+    } else {
+      all[commandId] = types;
+    }
+    window.localStorage.setItem(PARAM_TYPES_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // Ignora indisponibilidade de localStorage
+  }
+}
+
+function removeStoredParameterTypes(commandId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const all = readStoredParameterTypesMap();
+    if (commandId in all) {
+      delete all[commandId];
+      window.localStorage.setItem(PARAM_TYPES_STORAGE_KEY, JSON.stringify(all));
+    }
+  } catch {
+    // Ignora indisponibilidade de localStorage
+  }
+}
+
+function getParameterPlaceholder(type: SqlParameterType): string {
+  switch (type) {
+    case 'integer':
+      return 'Ex.: 28';
+    case 'competencia':
+      return 'Ex.: 08/2026';
+    default:
+      return "Ex.: O'Brien";
+  }
+}
 
 async function copyToClipboard(text: string): Promise<boolean> {
   if (!text) return false;
@@ -105,6 +177,8 @@ function tokenClassName(type: SqlTokenType): string {
       return 'text-emerald-400/80 italic';
     case 'string':
       return 'text-amber-300';
+    case 'parameter':
+      return 'rounded bg-fuchsia-500/20 px-1 py-0.5 text-fuchsia-300 font-semibold';
     default:
       return 'text-slate-100';
   }
@@ -174,7 +248,13 @@ export function SqlLibraryWorkbench() {
   // Feedbacks
   const [feedback, setFeedback] = useState<FeedbackMessage | null>(null);
   const [copiedCommandId, setCopiedCommandId] = useState<string | null>(null);
+  const [copiedMode, setCopiedMode] = useState<'sql' | 'template' | 'filled' | null>(null);
   const [copiedSetupSql, setCopiedSetupSql] = useState(false);
+
+  // Valores temporários preenchidos para parâmetros (apenas em memória; nunca salvos)
+  const [paramValuesByCommandId, setParamValuesByCommandId] = useState<
+    Record<string, Record<string, string>>
+  >({});
 
   // Modal de Criar / Editar Comando
   const [isCommandModalOpen, setIsCommandModalOpen] = useState(false);
@@ -187,6 +267,7 @@ export function SqlLibraryWorkbench() {
   const [formTags, setFormTags] = useState('');
   const [formDescription, setFormDescription] = useState('');
   const [formSqlCode, setFormSqlCode] = useState('');
+  const [formParameterTypes, setFormParameterTypes] = useState<SqlParameterTypeMap>({});
   const [formIsPublic, setFormIsPublic] = useState(true);
   const [commandFormError, setCommandFormError] = useState<string | null>(null);
   const [savingCommand, setSavingCommand] = useState(false);
@@ -287,13 +368,24 @@ export function SqlLibraryWorkbench() {
           ? new Set(favRows.map((row) => String(row.command_id)))
           : new Set<string>();
 
+      const storedTypesByCmd = readStoredParameterTypesMap();
       const normalizedCommands: SqlCommandRecord[] = (commandsRes.data ?? []).map(
-        (row) => ({
-          ...(row as SqlCommandRecord),
-          tags: Array.isArray(row.tags) ? row.tags : [],
-          description: typeof row.description === 'string' ? row.description : '',
-          is_public: typeof row.is_public === 'boolean' ? row.is_public : true,
-        })
+        (row) => {
+          const dbParamTypes = sanitizeParameterTypes(
+            (row as { parameter_types?: unknown }).parameter_types
+          );
+          const mergedParamTypes =
+            Object.keys(dbParamTypes).length > 0
+              ? dbParamTypes
+              : storedTypesByCmd[String(row.id)] ?? {};
+          return {
+            ...(row as SqlCommandRecord),
+            tags: Array.isArray(row.tags) ? row.tags : [],
+            description: typeof row.description === 'string' ? row.description : '',
+            is_public: typeof row.is_public === 'boolean' ? row.is_public : true,
+            parameter_types: mergedParamTypes,
+          };
+        }
       );
 
       return {
@@ -467,16 +559,58 @@ export function SqlLibraryWorkbench() {
     [formTags]
   );
 
-  async function handleCopySql(command: SqlCommandRecord) {
-    const ok = await copyToClipboard(command.sql_code);
+  // Parâmetros detectados no editor (cadastro/edição)
+  const detectedFormParameters = useMemo(
+    () => extractSqlParameters(formSqlCode),
+    [formSqlCode]
+  );
+
+  // Avaliação dos parâmetros do comando selecionado (prévia e validação)
+  const selectedParamEvaluation = useMemo(() => {
+    if (!effectiveSelectedCommand) return null;
+    const tempValues = paramValuesByCommandId[effectiveSelectedCommand.id] ?? {};
+    return evaluateSqlParameters(
+      effectiveSelectedCommand.sql_code,
+      effectiveSelectedCommand.parameter_types,
+      tempValues
+    );
+  }, [effectiveSelectedCommand, paramValuesByCommandId]);
+
+  function handleParamValueChange(commandId: string, paramName: string, value: string) {
+    setParamValuesByCommandId((prev) => ({
+      ...prev,
+      [commandId]: {
+        ...(prev[commandId] ?? {}),
+        [paramName]: value,
+      },
+    }));
+  }
+
+  function handleClearParamValues(commandId: string) {
+    setParamValuesByCommandId((prev) => {
+      const next = { ...prev };
+      delete next[commandId];
+      return next;
+    });
+  }
+
+  async function copySqlWithFeedback(
+    commandId: string,
+    text: string,
+    mode: 'sql' | 'template' | 'filled',
+    successMessage: string
+  ) {
+    const ok = await copyToClipboard(text);
     if (ok) {
-      setCopiedCommandId(command.id);
-      setFeedback({ type: 'success', text: 'Comando SQL copiado.' });
+      setCopiedCommandId(commandId);
+      setCopiedMode(mode);
+      setFeedback({ type: 'success', text: successMessage });
       if (copyTimeoutRef.current) {
         clearTimeout(copyTimeoutRef.current);
       }
       copyTimeoutRef.current = setTimeout(() => {
         setCopiedCommandId(null);
+        setCopiedMode(null);
       }, 2500);
     } else {
       setFeedback({
@@ -484,6 +618,33 @@ export function SqlLibraryWorkbench() {
         text: 'Não foi possível copiar o comando SQL para a área de transferência.',
       });
     }
+  }
+
+  async function handleCopySql(command: SqlCommandRecord) {
+    await copySqlWithFeedback(
+      command.id,
+      command.sql_code,
+      'sql',
+      'Comando SQL copiado.'
+    );
+  }
+
+  async function handleCopyTemplate(command: SqlCommandRecord) {
+    await copySqlWithFeedback(
+      command.id,
+      command.sql_code,
+      'template',
+      'Modelo SQL copiado.'
+    );
+  }
+
+  async function handleCopyFilledSql(command: SqlCommandRecord, filledSql: string) {
+    await copySqlWithFeedback(
+      command.id,
+      filledSql,
+      'filled',
+      'Comando SQL copiado.'
+    );
   }
 
   async function handleCopySetupSql() {
@@ -553,6 +714,7 @@ export function SqlLibraryWorkbench() {
     setFormTags('');
     setFormDescription('');
     setFormSqlCode('');
+    setFormParameterTypes({});
     setFormIsPublic(effectiveSidebarFilter.type !== 'private');
     setCommandFormError(null);
     setShowCategorySuggestions(false);
@@ -568,6 +730,7 @@ export function SqlLibraryWorkbench() {
     setFormTags(formatTagsInput(command.tags));
     setFormDescription(command.description);
     setFormSqlCode(command.sql_code);
+    setFormParameterTypes(sanitizeParameterTypes(command.parameter_types));
     setFormIsPublic(command.is_public);
     setCommandFormError(null);
     setShowCategorySuggestions(false);
@@ -665,23 +828,53 @@ export function SqlLibraryWorkbench() {
         ? formIsPublic
         : editingCommand.is_public;
 
+      const savedParameterTypes = resolveSqlParameterTypes(
+        extractSqlParameters(normalizedSql),
+        formParameterTypes
+      );
+
       let savedCommand: SqlCommandRecord | null = null;
 
+      const basePayload = {
+        name: trimmedName,
+        category_id: resolvedCategoryId,
+        tags: parsedTags,
+        description: formDescription.trim(),
+        sql_code: normalizedSql,
+        is_public: effectiveIsPublic,
+        updated_at: nowIso,
+      };
+
+      const isMissingParamTypesCol = (err: { code?: string; message?: string } | null) => {
+        if (!err) return false;
+        const msg = (err.message ?? '').toLowerCase();
+        return (
+          (err.code === '42703' || err.code === 'PGRST204') &&
+          msg.includes('parameter_types')
+        );
+      };
+
       if (editingCommand) {
-        const { data, error } = await supabase
+        let { data, error } = await supabase
           .from('sql_commands')
           .update({
-            name: trimmedName,
-            category_id: resolvedCategoryId,
-            tags: parsedTags,
-            description: formDescription.trim(),
-            sql_code: normalizedSql,
-            is_public: effectiveIsPublic,
-            updated_at: nowIso,
+            ...basePayload,
+            parameter_types: savedParameterTypes,
           })
           .eq('id', editingCommand.id)
           .select('*')
           .single();
+
+        if (isMissingParamTypesCol(error)) {
+          const retry = await supabase
+            .from('sql_commands')
+            .update(basePayload)
+            .eq('id', editingCommand.id)
+            .select('*')
+            .single();
+          data = retry.data;
+          error = retry.error;
+        }
 
         if (error) {
           const missingVisibilityCol =
@@ -702,22 +895,28 @@ export function SqlLibraryWorkbench() {
             tags: Array.isArray(data.tags) ? data.tags : [],
             description: typeof data.description === 'string' ? data.description : '',
             is_public: typeof data.is_public === 'boolean' ? data.is_public : true,
+            parameter_types: savedParameterTypes,
           };
         }
       } else {
-        const { data, error } = await supabase
+        let { data, error } = await supabase
           .from('sql_commands')
           .insert({
-            name: trimmedName,
-            category_id: resolvedCategoryId,
-            tags: parsedTags,
-            description: formDescription.trim(),
-            sql_code: normalizedSql,
-            is_public: effectiveIsPublic,
-            updated_at: nowIso,
+            ...basePayload,
+            parameter_types: savedParameterTypes,
           })
           .select('*')
           .single();
+
+        if (isMissingParamTypesCol(error)) {
+          const retry = await supabase
+            .from('sql_commands')
+            .insert(basePayload)
+            .select('*')
+            .single();
+          data = retry.data;
+          error = retry.error;
+        }
 
         if (error) {
           const missingVisibilityCol =
@@ -738,6 +937,7 @@ export function SqlLibraryWorkbench() {
             tags: Array.isArray(data.tags) ? data.tags : [],
             description: typeof data.description === 'string' ? data.description : '',
             is_public: typeof data.is_public === 'boolean' ? data.is_public : true,
+            parameter_types: savedParameterTypes,
           };
         }
       }
@@ -745,6 +945,7 @@ export function SqlLibraryWorkbench() {
       setCategories(updatedCategories);
 
       if (savedCommand) {
+        saveStoredParameterTypes(savedCommand.id, savedParameterTypes);
         const nextCommands = editingCommand
           ? commands.map((item) =>
               item.id === savedCommand!.id ? savedCommand! : item
@@ -809,6 +1010,12 @@ export function SqlLibraryWorkbench() {
 
       const removedId = deleteCommandTarget.id;
       const removedName = deleteCommandTarget.name;
+      removeStoredParameterTypes(removedId);
+      setParamValuesByCommandId((prev) => {
+        const next = { ...prev };
+        delete next[removedId];
+        return next;
+      });
       setCommands((prev) => prev.filter((item) => item.id !== removedId));
       setFavoriteIds((prev) => {
         const next = new Set(prev);
@@ -1890,25 +2097,82 @@ export function SqlLibraryWorkbench() {
 
                         {/* Botões de ação */}
                         <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleCopySql(effectiveSelectedCommand)
-                            }
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-700 transition-colors cursor-pointer"
-                          >
-                            {copiedCommandId === effectiveSelectedCommand.id ? (
-                              <>
-                                <Check className="h-3.5 w-3.5" />
-                                Comando SQL copiado.
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3.5 w-3.5" />
-                                Copiar SQL
-                              </>
-                            )}
-                          </button>
+                          {selectedParamEvaluation &&
+                          selectedParamEvaluation.parameters.length > 0 ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={
+                                  !selectedParamEvaluation.allValid ||
+                                  !selectedParamEvaluation.filledSql
+                                }
+                                onClick={() => {
+                                  if (selectedParamEvaluation.filledSql) {
+                                    void handleCopyFilledSql(
+                                      effectiveSelectedCommand,
+                                      selectedParamEvaluation.filledSql
+                                    );
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                              >
+                                {copiedCommandId === effectiveSelectedCommand.id &&
+                                copiedMode === 'filled' ? (
+                                  <>
+                                    <Check className="h-3.5 w-3.5" />
+                                    Comando SQL copiado.
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3.5 w-3.5" />
+                                    Copiar SQL preenchido
+                                  </>
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCopyTemplate(effectiveSelectedCommand)
+                                }
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                              >
+                                {copiedCommandId === effectiveSelectedCommand.id &&
+                                copiedMode === 'template' ? (
+                                  <>
+                                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                    Modelo SQL copiado.
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3.5 w-3.5" />
+                                    Copiar modelo
+                                  </>
+                                )}
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleCopySql(effectiveSelectedCommand)
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-700 transition-colors cursor-pointer"
+                            >
+                              {copiedCommandId === effectiveSelectedCommand.id &&
+                              copiedMode === 'sql' ? (
+                                <>
+                                  <Check className="h-3.5 w-3.5" />
+                                  Comando SQL copiado.
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3.5 w-3.5" />
+                                  Copiar SQL
+                                </>
+                              )}
+                            </button>
+                          )}
 
                           <button
                             type="button"
@@ -1995,17 +2259,148 @@ export function SqlLibraryWorkbench() {
                         )}
                       </div>
 
+                      {/* Parâmetros reutilizáveis (exibido quando o comando contém marcadores) */}
+                      {selectedParamEvaluation &&
+                        selectedParamEvaluation.parameters.length > 0 && (
+                          <div className="rounded-xl border border-sky-200/80 bg-sky-50/40 p-4 space-y-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <SlidersHorizontal className="h-4 w-4 text-sky-600" />
+                                <span className="text-xs font-bold uppercase tracking-wider text-sky-900">
+                                  Parâmetros
+                                </span>
+                                <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800">
+                                  {selectedParamEvaluation.parameters.length}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-3">
+                                <span className="text-[11px] text-slate-500">
+                                  Valores temporários (não são salvos)
+                                </span>
+                                {Object.values(
+                                  paramValuesByCommandId[effectiveSelectedCommand.id] ?? {}
+                                ).some((v) => v.length > 0) && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleClearParamValues(effectiveSelectedCommand.id)
+                                    }
+                                    className="text-xs font-semibold text-sky-700 hover:text-sky-900 cursor-pointer"
+                                  >
+                                    Limpar valores
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                              {selectedParamEvaluation.parameters.map((param) => {
+                                const paramType =
+                                  selectedParamEvaluation.resolvedTypes[param.name];
+                                const validation =
+                                  selectedParamEvaluation.validations[param.name];
+                                const currentVal =
+                                  paramValuesByCommandId[effectiveSelectedCommand.id]?.[
+                                    param.name
+                                  ] ?? '';
+                                const hasTypedInvalid =
+                                  currentVal.length > 0 && !validation.valid;
+
+                                return (
+                                  <div key={param.name} className="space-y-1">
+                                    <div className="flex items-center justify-between gap-2">
+                                      <label
+                                        htmlFor={`sql-param-${param.name}`}
+                                        className="text-xs font-semibold text-slate-800 flex items-center gap-1.5"
+                                      >
+                                        <code className="rounded bg-white border border-slate-200 px-1.5 py-0.5 font-mono text-[11px] text-fuchsia-700">
+                                          {param.marker}
+                                        </code>
+                                        {param.occurrenceCount > 1 && (
+                                          <span className="text-[10px] font-medium text-slate-500">
+                                            ({param.occurrenceCount}x)
+                                          </span>
+                                        )}
+                                      </label>
+                                      <span className="text-[11px] font-medium text-slate-500">
+                                        {SQL_PARAMETER_TYPE_LABELS[paramType]}
+                                      </span>
+                                    </div>
+
+                                    <input
+                                      id={`sql-param-${param.name}`}
+                                      type="text"
+                                      value={currentVal}
+                                      onChange={(e) =>
+                                        handleParamValueChange(
+                                          effectiveSelectedCommand.id,
+                                          param.name,
+                                          e.target.value
+                                        )
+                                      }
+                                      placeholder={getParameterPlaceholder(paramType)}
+                                      aria-invalid={!validation.valid}
+                                      className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
+                                        hasTypedInvalid
+                                          ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20'
+                                          : validation.valid
+                                          ? 'border-emerald-300 focus:border-emerald-500 focus:ring-emerald-500/20'
+                                          : 'border-slate-300 focus:border-sky-500 focus:ring-sky-500/20'
+                                      }`}
+                                    />
+
+                                    {!validation.valid && validation.error && (
+                                      <p
+                                        className={`text-[11px] ${
+                                          hasTypedInvalid
+                                            ? 'text-red-600 font-medium'
+                                            : 'text-amber-700'
+                                        }`}
+                                      >
+                                        {validation.error}
+                                      </p>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
                       {/* Código SQL com numeração de linhas e destaque de sintaxe */}
                       <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                            Código SQL
-                          </span>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                              Código SQL
+                            </span>
+                            {selectedParamEvaluation &&
+                              selectedParamEvaluation.parameters.length > 0 && (
+                                <span
+                                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                    selectedParamEvaluation.allValid
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                                      : 'bg-slate-100 text-slate-600 border border-slate-200/80'
+                                  }`}
+                                >
+                                  {selectedParamEvaluation.allValid
+                                    ? 'Prévia preenchida'
+                                    : 'Modelo original'}
+                                </span>
+                              )}
+                          </div>
                           <span className="text-[11px] text-slate-400">
                             Texto somente leitura para consulta e cópia
                           </span>
                         </div>
-                        <SqlCodeViewer sql={effectiveSelectedCommand.sql_code} />
+                        <SqlCodeViewer
+                          sql={
+                            selectedParamEvaluation
+                              ? selectedParamEvaluation.previewSql
+                              : effectiveSelectedCommand.sql_code
+                          }
+                        />
                       </div>
                     </div>
                   )}
@@ -2286,9 +2681,75 @@ export function SqlLibraryWorkbench() {
                   className="w-full rounded-xl border border-slate-300 bg-slate-950 px-3.5 py-3 font-mono text-[13px] leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
                 />
                 <p className="mt-1 text-xs text-slate-500">
-                  A indentação e as quebras de linha são preservadas exatamente como digitadas.
+                  A indentação e as quebras de linha são preservadas. Para parâmetros reutilizáveis, use marcadores como{' '}
+                  <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px] text-slate-800">
+                    WHERE cd_empresa = {'{{empresa}}'}
+                  </code>
+                  .
                 </p>
               </div>
+
+              {/* Tipos dos parâmetros detectados no SQL */}
+              {detectedFormParameters.length > 0 && (
+                <div className="rounded-xl border border-sky-200/80 bg-sky-50/50 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <SlidersHorizontal className="h-4 w-4 text-sky-600" />
+                      <span className="text-sm font-semibold text-slate-900">
+                        Tipos dos parâmetros
+                      </span>
+                    </div>
+                    <span className="text-xs text-slate-500">
+                      {detectedFormParameters.length}{' '}
+                      {detectedFormParameters.length === 1
+                        ? 'parâmetro detectado'
+                        : 'parâmetros detectados'}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {detectedFormParameters.map((param) => {
+                      const selectedType =
+                        formParameterTypes[param.name] ??
+                        getDefaultSqlParameterType(param.name);
+
+                      return (
+                        <div
+                          key={param.name}
+                          className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-3 py-2"
+                        >
+                          <div className="flex items-center gap-2">
+                            <code className="rounded bg-fuchsia-50 border border-fuchsia-200/80 px-1.5 py-0.5 font-mono text-xs font-semibold text-fuchsia-800">
+                              {param.marker}
+                            </code>
+                            {param.occurrenceCount > 1 && (
+                              <span className="text-xs text-slate-500">
+                                {param.occurrenceCount} ocorrências
+                              </span>
+                            )}
+                          </div>
+
+                          <select
+                            aria-label={`Tipo do parâmetro ${param.name}`}
+                            value={selectedType}
+                            onChange={(e) =>
+                              setFormParameterTypes((prev) => ({
+                                ...prev,
+                                [param.name]: e.target.value as SqlParameterType,
+                              }))
+                            }
+                            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20 cursor-pointer"
+                          >
+                            <option value="integer">Número inteiro</option>
+                            <option value="competencia">Competência (MM/AAAA)</option>
+                            <option value="text">Texto</option>
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
                 <button

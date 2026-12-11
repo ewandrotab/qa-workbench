@@ -23,6 +23,7 @@ create table if not exists public.sql_commands (
   description text not null default '',
   sql_code text not null,
   is_public boolean not null default true,
+  parameter_types jsonb not null default '{}'::jsonb,
   created_by uuid references auth.users(id) on delete set null default auth.uid(),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

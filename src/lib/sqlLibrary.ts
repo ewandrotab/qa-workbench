@@ -9,6 +9,36 @@ export interface SqlCategoryRecord {
   updated_at: string;
 }
 
+export type SqlParameterType = 'integer' | 'competencia' | 'text';
+export type SqlParameterTypeMap = Record<string, SqlParameterType>;
+
+export interface SqlDetectedParameter {
+  name: string;
+  marker: string;
+  occurrenceCount: number;
+}
+
+export interface SqlParameterValidation {
+  valid: boolean;
+  error: string | null;
+  formattedSql: string | null;
+}
+
+export interface SqlParameterEvaluation {
+  parameters: SqlDetectedParameter[];
+  resolvedTypes: SqlParameterTypeMap;
+  validations: Record<string, SqlParameterValidation>;
+  allValid: boolean;
+  previewSql: string;
+  filledSql: string | null;
+}
+
+export const SQL_PARAMETER_TYPE_LABELS: Readonly<Record<SqlParameterType, string>> = {
+  integer: 'Número inteiro',
+  competencia: 'Competência (MM/AAAA)',
+  text: 'Texto',
+};
+
 export interface SqlCommandRecord {
   id: string;
   name: string;
@@ -17,6 +47,7 @@ export interface SqlCommandRecord {
   description: string;
   sql_code: string;
   is_public: boolean;
+  parameter_types: SqlParameterTypeMap;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -46,7 +77,12 @@ export type SqlEmptyStateKind =
   | 'private_empty'
   | 'category_empty';
 
-export type SqlTokenType = 'plain' | 'keyword' | 'comment' | 'string';
+export type SqlTokenType =
+  | 'plain'
+  | 'keyword'
+  | 'comment'
+  | 'string'
+  | 'parameter';
 
 export interface SqlToken {
   type: SqlTokenType;
@@ -327,7 +363,7 @@ export function tokenizeSql(sql: string): SqlToken[] {
   const pushToken = (type: SqlTokenType, value: string) => {
     if (!value) return;
     const prev = tokens[tokens.length - 1];
-    if (prev && prev.type === type) {
+    if (prev && prev.type === type && type !== 'parameter') {
       prev.value += value;
     } else {
       tokens.push({ type, value });
@@ -406,7 +442,7 @@ export function tokenizeSql(sql: string): SqlToken[] {
       continue;
     }
 
-    // Identificadores entre colchetes [Tabela] ou aspas duplas "Coluna" -> texto comum
+    // Identificadores delimitados entre colchetes [Tabela] -> texto comum (ignora marcadores internos)
     if (ch === '[') {
       const start = i;
       i += 1;
@@ -418,6 +454,36 @@ export function tokenizeSql(sql: string): SqlToken[] {
       }
       pushToken('plain', normalizedSql.slice(start, i));
       continue;
+    }
+
+    // Identificadores delimitados entre aspas duplas "Coluna" -> texto comum (ignora marcadores internos)
+    if (ch === '"') {
+      const start = i;
+      i += 1;
+      while (i < len && normalizedSql[i] !== '\n') {
+        if (normalizedSql[i] === '"') {
+          if (normalizedSql[i + 1] === '"') {
+            i += 2;
+            continue;
+          }
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      pushToken('plain', normalizedSql.slice(start, i));
+      continue;
+    }
+
+    // Marcador de parâmetro reutilizável: {{nome}} fora de strings, comentários e identificadores delimitados
+    if (ch === '{' && next === '{') {
+      const slice = normalizedSql.slice(i);
+      const paramMatch = /^\{\{([a-zA-ZÀ-ÿ_][a-zA-ZÀ-ÿ0-9_]*)\}\}/.exec(slice);
+      if (paramMatch) {
+        pushToken('parameter', paramMatch[0]);
+        i += paramMatch[0].length;
+        continue;
+      }
     }
 
     // Palavra / possível keyword
@@ -477,6 +543,217 @@ export function highlightSqlLines(sql: string): SqlHighlightedLine[] {
   return lines;
 }
 
+export function isValidSqlParameterType(value: unknown): value is SqlParameterType {
+  return value === 'integer' || value === 'competencia' || value === 'text';
+}
+
+export function sanitizeParameterTypes(raw: unknown): SqlParameterTypeMap {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {};
+  }
+  const result: SqlParameterTypeMap = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof key === 'string' && key.trim() && isValidSqlParameterType(value)) {
+      result[key] = value;
+    }
+  }
+  return result;
+}
+
+export function getDefaultSqlParameterType(paramName: string): SqlParameterType {
+  const normalized = normalizeForComparison(paramName);
+  if (normalized === 'empresa' || normalized === 'cd_empresa') {
+    return 'integer';
+  }
+  if (normalized === 'competencia') {
+    return 'competencia';
+  }
+  return 'text';
+}
+
+/**
+ * Extrai marcadores {{parametro}} usados como valores no SQL (fora de strings,
+ * comentários e identificadores delimitados), na ordem de primeira aparição.
+ */
+export function extractSqlParameters(sql: string): SqlDetectedParameter[] {
+  const tokens = tokenizeSql(sql);
+  const byName = new Map<string, SqlDetectedParameter>();
+  const ordered: SqlDetectedParameter[] = [];
+
+  for (const token of tokens) {
+    if (token.type !== 'parameter') continue;
+    const name = token.value.slice(2, -2);
+    const existing = byName.get(name);
+    if (existing) {
+      existing.occurrenceCount += 1;
+    } else {
+      const item: SqlDetectedParameter = {
+        name,
+        marker: token.value,
+        occurrenceCount: 1,
+      };
+      byName.set(name, item);
+      ordered.push(item);
+    }
+  }
+
+  return ordered;
+}
+
+export function resolveSqlParameterTypes(
+  parameters: readonly SqlDetectedParameter[],
+  configured?: Readonly<SqlParameterTypeMap> | null
+): SqlParameterTypeMap {
+  const resolved: SqlParameterTypeMap = {};
+  for (const param of parameters) {
+    const saved = configured?.[param.name];
+    resolved[param.name] = isValidSqlParameterType(saved)
+      ? saved
+      : getDefaultSqlParameterType(param.name);
+  }
+  return resolved;
+}
+
+export function validateAndFormatSqlParameter(
+  rawValue: string,
+  type: SqlParameterType
+): SqlParameterValidation {
+  if (type === 'integer') {
+    const trimmed = rawValue.trim();
+    if (!trimmed) {
+      return {
+        valid: false,
+        error: 'Preenchimento obrigatório.',
+        formattedSql: null,
+      };
+    }
+    if (!/^-?\d+$/.test(trimmed)) {
+      return {
+        valid: false,
+        error: 'Informe um número inteiro válido (ex.: 28).',
+        formattedSql: null,
+      };
+    }
+    return {
+      valid: true,
+      error: null,
+      formattedSql: trimmed,
+    };
+  }
+
+  if (type === 'competencia') {
+    const trimmed = rawValue.trim();
+    if (!trimmed) {
+      return {
+        valid: false,
+        error: 'Preenchimento obrigatório.',
+        formattedSql: null,
+      };
+    }
+    if (!/^(0[1-9]|1[0-2])\/\d{4}$/.test(trimmed)) {
+      return {
+        valid: false,
+        error:
+          'Informe uma competência válida no formato MM/AAAA (mês 01 a 12, ex.: 08/2026).',
+        formattedSql: null,
+      };
+    }
+    return {
+      valid: true,
+      error: null,
+      formattedSql: `'${trimmed}'`,
+    };
+  }
+
+  // 'text': string SQL entre aspas simples com escape de aspas simples
+  if (!rawValue.trim()) {
+    return {
+      valid: false,
+      error: 'Preenchimento obrigatório.',
+      formattedSql: null,
+    };
+  }
+
+  const escaped = rawValue.replace(/'/g, "''");
+  return {
+    valid: true,
+    error: null,
+    formattedSql: `'${escaped}'`,
+  };
+}
+
+/**
+ * Avalia os parâmetros do modelo SQL e gera a prévia preenchida somente quando
+ * todos os valores são válidos, preservando o SQL original intacto.
+ */
+export function evaluateSqlParameters(
+  sqlTemplate: string,
+  configuredTypes: Readonly<SqlParameterTypeMap> | null | undefined,
+  values: Readonly<Record<string, string>>
+): SqlParameterEvaluation {
+  const parameters = extractSqlParameters(sqlTemplate);
+  const resolvedTypes = resolveSqlParameterTypes(parameters, configuredTypes);
+  const validations: Record<string, SqlParameterValidation> = {};
+
+  if (parameters.length === 0) {
+    return {
+      parameters,
+      resolvedTypes,
+      validations,
+      allValid: true,
+      previewSql: sqlTemplate,
+      filledSql: sqlTemplate,
+    };
+  }
+
+  let allValid = true;
+  const formattedByName: Record<string, string> = {};
+
+  for (const param of parameters) {
+    const rawValue = values[param.name] ?? '';
+    const validation = validateAndFormatSqlParameter(
+      rawValue,
+      resolvedTypes[param.name]
+    );
+    validations[param.name] = validation;
+    if (validation.valid && validation.formattedSql !== null) {
+      formattedByName[param.name] = validation.formattedSql;
+    } else {
+      allValid = false;
+    }
+  }
+
+  if (!allValid) {
+    return {
+      parameters,
+      resolvedTypes,
+      validations,
+      allValid: false,
+      previewSql: sqlTemplate,
+      filledSql: null,
+    };
+  }
+
+  // Substitui apenas os tokens do tipo 'parameter' (preservando strings, comentários e identificadores delimitados)
+  const tokens = tokenizeSql(sqlTemplate);
+  const filledSql = tokens
+    .map((token) => {
+      if (token.type !== 'parameter') return token.value;
+      const name = token.value.slice(2, -2);
+      return formattedByName[name] ?? token.value;
+    })
+    .join('');
+
+  return {
+    parameters,
+    resolvedTypes,
+    validations,
+    allValid: true,
+    previewSql: filledSql,
+    filledSql,
+  };
+}
+
 export function buildSqlLibrarySetupSql(): string {
   return `-- ============================================================================
 -- QA Workbench — Biblioteca SQL (Categorias, Comandos SQL e Favoritos)
@@ -503,6 +780,7 @@ create table if not exists public.sql_commands (
   description text not null default '',
   sql_code text not null,
   is_public boolean not null default true,
+  parameter_types jsonb not null default '{}'::jsonb,
   created_by uuid references auth.users(id) on delete set null default auth.uid(),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
