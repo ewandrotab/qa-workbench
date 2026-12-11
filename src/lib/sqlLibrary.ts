@@ -50,6 +50,8 @@ export interface SqlCommandRecord {
   is_active: boolean;
   parameter_types: SqlParameterTypeMap;
   created_by: string | null;
+  created_by_name: string | null;
+  updated_by_name: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -794,6 +796,8 @@ create table if not exists public.sql_commands (
   is_active boolean not null default true,
   parameter_types jsonb not null default '{}'::jsonb,
   created_by uuid references auth.users(id) on delete set null default auth.uid(),
+  created_by_name text,
+  updated_by_name text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );

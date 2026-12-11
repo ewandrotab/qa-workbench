@@ -26,6 +26,7 @@ import {
   Star,
   Tag,
   Trash2,
+  User,
   X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
@@ -233,6 +234,7 @@ export function SqlLibraryWorkbench() {
   const [categories, setCategories] = useState<SqlCategoryRecord[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(() => new Set());
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [currentUserLabel, setCurrentUserLabel] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [needsTableSetup, setNeedsTableSetup] = useState(false);
 
@@ -339,7 +341,16 @@ export function SqlLibraryWorkbench() {
           .order('updated_at', { ascending: false }),
       ]);
 
-      const userId = userRes.data.user?.id ?? null;
+      const authUser = userRes.data.user;
+      const userId = authUser?.id ?? null;
+      const meta = authUser?.user_metadata as
+        | { full_name?: unknown; name?: unknown }
+        | undefined;
+      const metaName =
+        (typeof meta?.full_name === 'string' && meta.full_name.trim()) ||
+        (typeof meta?.name === 'string' && meta.name.trim()) ||
+        null;
+      const userLabel = metaName ?? authUser?.email ?? null;
 
       if (categoriesRes.error || commandsRes.error) {
         const err = categoriesRes.error ?? commandsRes.error;
@@ -347,6 +358,7 @@ export function SqlLibraryWorkbench() {
           return {
             needsSetup: true,
             userId,
+            userLabel,
             categories: [] as SqlCategoryRecord[],
             commands: [] as SqlCommandRecord[],
             favorites: new Set<string>(),
@@ -356,6 +368,7 @@ export function SqlLibraryWorkbench() {
         return {
           needsSetup: false,
           userId,
+          userLabel,
           categories: [] as SqlCategoryRecord[],
           commands: [] as SqlCommandRecord[],
           favorites: new Set<string>(),
@@ -382,6 +395,8 @@ export function SqlLibraryWorkbench() {
             Object.keys(dbParamTypes).length > 0
               ? dbParamTypes
               : storedTypesByCmd[String(row.id)] ?? {};
+          const rawAuthor = (row as { created_by_name?: unknown }).created_by_name;
+          const rawUpdatedBy = (row as { updated_by_name?: unknown }).updated_by_name;
           return {
             ...(row as SqlCommandRecord),
             tags: Array.isArray(row.tags) ? row.tags : [],
@@ -389,6 +404,14 @@ export function SqlLibraryWorkbench() {
             is_public: typeof row.is_public === 'boolean' ? row.is_public : true,
             is_active: typeof row.is_active === 'boolean' ? row.is_active : true,
             parameter_types: mergedParamTypes,
+            created_by_name:
+              typeof rawAuthor === 'string' && rawAuthor.trim()
+                ? rawAuthor.trim()
+                : null,
+            updated_by_name:
+              typeof rawUpdatedBy === 'string' && rawUpdatedBy.trim()
+                ? rawUpdatedBy.trim()
+                : null,
           };
         }
       );
@@ -396,6 +419,7 @@ export function SqlLibraryWorkbench() {
       return {
         needsSetup: false,
         userId,
+        userLabel,
         categories: sortCategoriesByName(
           (categoriesRes.data ?? []) as SqlCategoryRecord[]
         ),
@@ -407,6 +431,7 @@ export function SqlLibraryWorkbench() {
       return {
         needsSetup: false,
         userId: null as string | null,
+        userLabel: null as string | null,
         categories: [] as SqlCategoryRecord[],
         commands: [] as SqlCommandRecord[],
         favorites: new Set<string>(),
@@ -422,6 +447,7 @@ export function SqlLibraryWorkbench() {
     const result = await fetchDataFromDb();
     setNeedsTableSetup(result.needsSetup);
     setCurrentUserId(result.userId);
+    setCurrentUserLabel(result.userLabel);
     if (result.error) {
       setFeedback({ type: 'error', text: result.error });
     } else {
@@ -438,6 +464,7 @@ export function SqlLibraryWorkbench() {
       if (!active) return;
       setNeedsTableSetup(result.needsSetup);
       setCurrentUserId(result.userId);
+      setCurrentUserLabel(result.userLabel);
       if (result.error) {
         setFeedback({ type: 'error', text: result.error });
       } else {
@@ -769,15 +796,32 @@ export function SqlLibraryWorkbench() {
 
   async function handleToggleActiveStatus(command: SqlCommandRecord) {
     const nextIsActive = !command.is_active;
+    const nowIso = new Date().toISOString();
     setTogglingStatusId(command.id);
     setFeedback(null);
 
     try {
       const supabase = createClient();
-      const { error } = await supabase
+      let { error } = await supabase
         .from('sql_commands')
-        .update({ is_active: nextIsActive })
+        .update({
+          is_active: nextIsActive,
+          updated_at: nowIso,
+          ...(currentUserLabel ? { updated_by_name: currentUserLabel } : {}),
+        })
         .eq('id', command.id);
+
+      if (
+        error &&
+        (error.code === '42703' || error.code === 'PGRST204') &&
+        error.message.toLowerCase().includes('updated_by_name')
+      ) {
+        const retry = await supabase
+          .from('sql_commands')
+          .update({ is_active: nextIsActive, updated_at: nowIso })
+          .eq('id', command.id);
+        error = retry.error;
+      }
 
       if (error) {
         const missingStatusCol =
@@ -795,7 +839,14 @@ export function SqlLibraryWorkbench() {
 
       setCommands((prev) =>
         prev.map((item) =>
-          item.id === command.id ? { ...item, is_active: nextIsActive } : item
+          item.id === command.id
+            ? {
+                ...item,
+                is_active: nextIsActive,
+                updated_at: nowIso,
+                updated_by_name: currentUserLabel ?? item.updated_by_name,
+              }
+            : item
         )
       );
       setFeedback({
@@ -936,26 +987,56 @@ export function SqlLibraryWorkbench() {
         );
       };
 
+      const isMissingAuthorCol = (err: { code?: string; message?: string } | null) => {
+        if (!err) return false;
+        const msg = (err.message ?? '').toLowerCase();
+        return (
+          (err.code === '42703' || err.code === 'PGRST204') &&
+          (msg.includes('created_by_name') || msg.includes('updated_by_name'))
+        );
+      };
+
       if (editingCommand) {
+        const updateWithOptionalCols: Record<string, unknown> = {
+          ...basePayload,
+          parameter_types: savedParameterTypes,
+          ...(currentUserLabel ? { updated_by_name: currentUserLabel } : {}),
+        };
+
         let { data, error } = await supabase
           .from('sql_commands')
-          .update({
-            ...basePayload,
-            parameter_types: savedParameterTypes,
-          })
+          .update(updateWithOptionalCols)
           .eq('id', editingCommand.id)
           .select('*')
           .single();
 
-        if (isMissingParamTypesCol(error)) {
+        if (isMissingParamTypesCol(error) || isMissingAuthorCol(error)) {
+          const fallbackPayload: Record<string, unknown> = { ...basePayload };
+          if (!isMissingParamTypesCol(error)) {
+            fallbackPayload.parameter_types = savedParameterTypes;
+          }
+          if (!isMissingAuthorCol(error) && currentUserLabel) {
+            fallbackPayload.updated_by_name = currentUserLabel;
+          }
           const retry = await supabase
             .from('sql_commands')
-            .update(basePayload)
+            .update(fallbackPayload)
             .eq('id', editingCommand.id)
             .select('*')
             .single();
-          data = retry.data;
-          error = retry.error;
+          if (isMissingParamTypesCol(retry.error) || isMissingAuthorCol(retry.error)) {
+            const retryMin = await supabase
+              .from('sql_commands')
+              .update(basePayload)
+              .eq('id', editingCommand.id)
+              .select('*')
+              .single();
+            data = retryMin.data;
+            error = retryMin.error;
+          } else {
+            data = retry.data;
+            error = retry.error;
+          }
         }
 
         if (error) {
@@ -978,6 +1059,7 @@ export function SqlLibraryWorkbench() {
         }
 
         if (data) {
+          const rawUpdatedBy = (data as { updated_by_name?: unknown }).updated_by_name;
           savedCommand = {
             ...(data as SqlCommandRecord),
             tags: Array.isArray(data.tags) ? data.tags : [],
@@ -985,26 +1067,54 @@ export function SqlLibraryWorkbench() {
             is_public: typeof data.is_public === 'boolean' ? data.is_public : true,
             is_active: typeof data.is_active === 'boolean' ? data.is_active : true,
             parameter_types: savedParameterTypes,
+            created_by_name:
+              typeof (data as { created_by_name?: unknown }).created_by_name === 'string'
+                ? ((data as { created_by_name?: string }).created_by_name ?? null)
+                : editingCommand.created_by_name,
+            updated_by_name:
+              typeof rawUpdatedBy === 'string' && rawUpdatedBy.trim()
+                ? rawUpdatedBy.trim()
+                : currentUserLabel ?? editingCommand.updated_by_name,
           };
         }
       } else {
+        const insertWithOptionalCols: Record<string, unknown> = {
+          ...basePayload,
+          parameter_types: savedParameterTypes,
+          ...(currentUserLabel ? { created_by_name: currentUserLabel } : {}),
+        };
+
         let { data, error } = await supabase
           .from('sql_commands')
-          .insert({
-            ...basePayload,
-            parameter_types: savedParameterTypes,
-          })
+          .insert(insertWithOptionalCols)
           .select('*')
           .single();
 
-        if (isMissingParamTypesCol(error)) {
+        if (isMissingParamTypesCol(error) || isMissingAuthorCol(error)) {
+          const fallbackPayload: Record<string, unknown> = { ...basePayload };
+          if (!isMissingParamTypesCol(error)) {
+            fallbackPayload.parameter_types = savedParameterTypes;
+          }
+          if (!isMissingAuthorCol(error) && currentUserLabel) {
+            fallbackPayload.created_by_name = currentUserLabel;
+          }
           const retry = await supabase
             .from('sql_commands')
-            .insert(basePayload)
+            .insert(fallbackPayload)
             .select('*')
             .single();
-          data = retry.data;
-          error = retry.error;
+          if (isMissingParamTypesCol(retry.error) || isMissingAuthorCol(retry.error)) {
+            const retryMin = await supabase
+              .from('sql_commands')
+              .insert(basePayload)
+              .select('*')
+              .single();
+            data = retryMin.data;
+            error = retryMin.error;
+          } else {
+            data = retry.data;
+            error = retry.error;
+          }
         }
 
         if (error) {
@@ -1027,6 +1137,7 @@ export function SqlLibraryWorkbench() {
         }
 
         if (data) {
+          const rawAuthor = (data as { created_by_name?: unknown }).created_by_name;
           savedCommand = {
             ...(data as SqlCommandRecord),
             tags: Array.isArray(data.tags) ? data.tags : [],
@@ -1034,6 +1145,11 @@ export function SqlLibraryWorkbench() {
             is_public: typeof data.is_public === 'boolean' ? data.is_public : true,
             is_active: typeof data.is_active === 'boolean' ? data.is_active : true,
             parameter_types: savedParameterTypes,
+            created_by_name:
+              typeof rawAuthor === 'string' && rawAuthor.trim()
+                ? rawAuthor.trim()
+                : currentUserLabel,
+            updated_by_name: null,
           };
         }
       }
@@ -2237,8 +2353,34 @@ export function SqlLibraryWorkbench() {
                                 </span>
                               )}
                               <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                                <User className="h-3.5 w-3.5" />
+                                Adicionado por{' '}
+                                <span className="font-medium text-slate-700">
+                                  {effectiveSelectedCommand.created_by_name ??
+                                    (effectiveSelectedCommand.created_by &&
+                                    effectiveSelectedCommand.created_by === currentUserId &&
+                                    currentUserLabel
+                                      ? currentUserLabel
+                                      : 'Não identificado')}
+                                </span>
+                                {' em '}
+                                {formatUpdatedAtPtBr(
+                                  effectiveSelectedCommand.created_at
+                                )}
+                              </span>
+                              <span className="inline-flex items-center gap-1 text-xs text-slate-500">
                                 <Clock className="h-3.5 w-3.5" />
-                                Atualizado em{' '}
+                                {effectiveSelectedCommand.updated_by_name ? (
+                                  <>
+                                    Atualizado por{' '}
+                                    <span className="font-medium text-slate-700">
+                                      {effectiveSelectedCommand.updated_by_name}
+                                    </span>
+                                    {' em '}
+                                  </>
+                                ) : (
+                                  'Atualizado em '
+                                )}
                                 {formatUpdatedAtPtBr(
                                   effectiveSelectedCommand.updated_at
                                 )}
