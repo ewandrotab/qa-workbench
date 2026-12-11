@@ -223,6 +223,24 @@ export function SqlLibraryWorkbench() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!feedback || feedback.type !== 'success') return;
+    const timer = setTimeout(() => {
+      setFeedback(null);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [feedback]);
+
+  useEffect(() => {
+    if (!categoryScreenFeedback || categoryScreenFeedback.type !== 'success') {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setCategoryScreenFeedback(null);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [categoryScreenFeedback]);
+
   const fetchDataFromDb = useCallback(async () => {
     try {
       const supabase = createClient();
