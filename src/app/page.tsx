@@ -115,6 +115,28 @@ const TOOLS: ToolCard[] = [
       </svg>
     ),
   },
+  {
+    href: '/biblioteca-sql',
+    title: 'Biblioteca SQL',
+    badge: 'SQL Server • Supabase',
+    description:
+      'Cadastre, organize e reutilize comandos SQL do dia a dia de QA para SQL Server, folha de pagamento e eSocial com busca, categorias e favoritos.',
+    highlights: [
+      'Destaque de sintaxe SQL com numeração de linhas e cópia limpa',
+      'Busca sem acentos por nome, descrição, categoria, tags e SQL',
+      'Gestão completa de categorias, favoritos e persistência no Supabase',
+    ],
+    accentGradient: 'from-sky-500 to-blue-600',
+    badgeClass: 'bg-sky-50 text-sky-800 border-sky-200/80',
+    iconBgClass: 'from-sky-500 to-blue-600 shadow-sky-500/25',
+    icon: (
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+        <ellipse cx="12" cy="5" rx="8" ry="3" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3" />
+      </svg>
+    ),
+  },
 ];
 
 export default function HomePage() {
