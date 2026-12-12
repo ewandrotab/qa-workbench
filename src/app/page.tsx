@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import ThemeToggle from '@/components/ThemeToggle';
 import UserMenu from '@/components/UserMenu';
 
 interface ToolCard {
@@ -181,7 +182,10 @@ export default function HomePage() {
                 </p>
               </div>
             </div>
-            <UserMenu />
+            <div className="flex flex-wrap items-center gap-3 self-start sm:self-center">
+              <ThemeToggle />
+              <UserMenu />
+            </div>
           </div>
         </div>
       </header>
